@@ -13,9 +13,9 @@ export function MePanel({ enabled }: IPanel) {
 
   const SELF_INTRO = `${"\n"}Thanks for visiting my page!
     ${"\n"}Here contains my resume, personal projects, and artworks. Feel free to check them out!
-    ${"\n"}I’m currently a 4rd year student (4A) at the University of Waterloo majoring in Computational Mathematics with minors in Computing and Combinatorics & Optimization. 
-    ${"\n"}Current main hobbies/focus: working out, drawing, bouldering, and working on refern. (check it out in project section!) ${"\n"}Want to (in the future): learn piano/guitar, learn singing, learn dancing, and produce music
-    ${"\n"}Feel free to shoot me a message about anything via any of the contact below. I'm down to chat about anything! 😄${"\n\n"}`;
+    ${"\n"}I’m currently a 4th year student (4A) at the University of Waterloo majoring in Computational Mathematics with minors in Computing and Combinatorics & Optimization. 
+    ${"\n"}Current main hobbies/focus: working out, drawing, bouldering, and working on refern. (check it out in project section!) ${"\n"}Want to (in the future): learn piano/guitar, singing, dancing, and produce music
+    ${"\n"}Feel free to shoot me a message via any of the contact below. I'm down to chat about anything! 😄${"\n\n"}`;
 
   const [width, setWidth] = useState<number>(window.innerWidth);
 

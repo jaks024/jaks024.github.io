@@ -15,7 +15,7 @@ export function WorksPanel({ enabled }: IPanel) {
       {
         name: "refern. (current focus)",
         description:
-          "Refern is a reference practice tool + reference organizer + moodboard editor that lets you share your references with anyone and access your references anywhere.",
+          "Refern lets you save, create, find, organize, moodboard & share curated art references so that you can focus on creating your best work.",
         techStack: {
           techs: [
             "React",

@@ -13,11 +13,14 @@ export function ArtPanel({ enabled }: IPanel) {
     "https://pbs.twimg.com/media/FrqewZjaAAA9zRM?format=jpg&name=large";
 
   const commissions = [
+    "https://storage.googleapis.com/art-imgs/art/GJAWFWCWkAE7hdp.jfif.jpg",
+    "https://storage.googleapis.com/art-imgs/art/GKFu2nMXwAADO5n.jfif.jpg",
     "https://storage.googleapis.com/art-imgs/art/miku-nice-boat.jpg",
     "https://storage.googleapis.com/art-imgs/art/ahri-pool-party.jpg",
     "https://storage.googleapis.com/art-imgs/art/4-jan6.jpg",
-    "https://storage.googleapis.com/art-imgs/art/142-dec30.jpg",
     "https://storage.googleapis.com/art-imgs/art/nyancatv4.jpg",
+    "https://storage.googleapis.com/art-imgs/art/Faz1eeIWQAEs0hp.jfif.jpg",
+    "https://storage.googleapis.com/art-imgs/art/FfjrX2gWIAA6Cu6.jfif.jpg",
     "https://storage.googleapis.com/art-imgs/art/84-comms-chompy-character.jpg",
   ];
 
