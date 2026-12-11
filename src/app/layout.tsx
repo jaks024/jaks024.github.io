@@ -14,7 +14,7 @@ const geistMono = Geist_Mono({
 
 export const metadata: Metadata = {
   title: "Jackson Ye",
-  description: "Projects and art by Jackson Ye.",
+  description: "Jackson Ye: software engineer, founder of refern, and artist. A timeline of art, work, refern and hobbies.",
 };
 
 export default function RootLayout({ children }: LayoutProps<"/">) {

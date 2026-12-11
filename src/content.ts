@@ -1,114 +1,206 @@
-// Site content, carried over from the old site. Edit here, not in components.
+// All site content. Edit here, not in components.
+// Dates are "YYYY-MM". Entries marked `placeholder: true` are made up: replace them.
+
+export const NOW = "2026-12";
+export const START_YEAR = 2019;
 
 export const profile = {
   name: "Jackson Ye",
-  greeting: "Hi there! 👋",
-  bio: [
-    "Thanks for visiting my page! Here are my personal projects and artworks. Feel free to check them out!",
-    "I'm currently a 4th year student (4A) at the University of Waterloo majoring in Computational Mathematics with minors in Computing and Combinatorics & Optimization.",
-    "Current main hobbies/focus: working out, drawing, bouldering, and working on refern. (check it out in the projects section!)",
-    "Want to (in the future): learn piano/guitar, singing, dancing, and produce music.",
-    "Feel free to shoot me a message via any of the contacts below. I'm down to chat about anything! 😄",
-  ],
+  tagline: "Software engineer, founder of refern, artist",
+  email: "jacksonye24@gmail.com",
 };
 
 export const links = [
-  { label: "Email", href: "mailto:jackson.ye@uwaterloo.ca" },
+  { label: "Resume", href: "/resume.pdf" },
   { label: "LinkedIn", href: "https://www.linkedin.com/in/jacksonn-ye/" },
-  { label: "GitHub", href: "https://github.com/jaks024/" },
+  { label: "GitHub", href: "https://github.com/jaks024" },
+  { label: "Email", href: "mailto:jacksonye24@gmail.com" },
 ];
 
-export type Project = {
-  name: string;
-  description: string;
-  tech: string[];
-  href: string;
+// The graphic drawn in dither behind a focused branch.
+export type Scene =
+  | { kind: "image"; src: string }
+  | { kind: "collage"; srcs: string[] }
+  | { kind: "code" };
+
+export type Entry = {
+  date: string;
+  end?: string; // "YYYY-MM" or "present"
+  when?: string; // overrides the date label
+  title: string;
+  org?: string;
+  detail?: string;
+  href?: string;
+  placeholder?: boolean;
 };
 
-export const projects: Project[] = [
-  {
-    name: "refern. (current focus)",
-    description:
-      "Refern lets you save, create, find, organize, moodboard & share curated art references so that you can focus on creating your best work.",
-    tech: ["React", "TypeScript", "Express", "Tailwind CSS", "MongoDB", "GCP"],
-    href: "https://github.com/jaks024/refern-client",
-  },
-  {
-    name: "ExpV2",
-    description:
-      "Simplified and redesigned personal monthly income & expense manager with Google Cloud integration (Mflow successor)",
-    tech: ["React", "TypeScript", "HTML", "CSS", "Firebase", "Google OAuth"],
-    href: "https://github.com/jaks024/expv2",
-  },
-  {
-    name: "gwagon",
-    description: "A containerized, serverless backend to access Google Drive API",
-    tech: ["Express", "TypeScript", "Docker", "Google Cloud Run"],
-    href: "https://github.com/jaks024/gwagon",
-  },
-  {
-    name: "rain",
-    description: "2D game engine for creating games where every pixel is simulated!",
-    tech: ["C++", "SDL2"],
-    href: "https://github.com/jaks024/rain",
-  },
-  {
-    name: "mflow",
-    description: "A spreadsheet-like web app used for tracking income and expense",
-    tech: ["React", "JavaScript", "Express", "Google Drive API V3", "Heroku"],
-    href: "https://github.com/jaks024/mflow",
-  },
-  {
-    name: "this website",
-    description: "A website to display all of my works",
-    tech: ["Next.js", "React", "TypeScript", "Tailwind CSS"],
-    href: "https://github.com/jaks024/jaks024.github.io",
-  },
-  {
-    name: "twit-media-gallery",
-    description:
-      "Electron desktop app to amass, view, and organize tweet media attachments from multiple Twitter users",
-    tech: ["Electron", "HTML", "CSS", "JavaScript", "Twitter API V2"],
-    href: "https://github.com/jaks024/twit-media-gallery",
-  },
-  {
-    name: "my-todo-list",
-    description:
-      "Implementation of Google Calendar day view as a to-do list with scalable UI based on time",
-    tech: ["Electron", "HTML", "CSS", "JavaScript"],
-    href: "https://github.com/jaks024/my-todo-list",
-  },
-  {
-    name: "osu! Song Player",
-    description:
-      "A music organizer and player to aggregate and play songs from the rhythm game called osu!.",
-    tech: ["WPF", "C#", "CSCore"],
-    href: "https://github.com/jaks024/osu-song-player",
-  },
-  {
-    name: "Minesweeper Multiplayer",
-    description:
-      "Versus your friends online in a head to head classic Minesweeper battle for the fastest clear time.",
-    tech: ["Unity", "C#", "Pun"],
-    href: "https://jaks.itch.io/minesweeper-multiplayer",
-  },
-  {
-    name: "My Watch List",
-    description:
-      "An Android app that allows you to keep track of your entertainment (1500+ downloads on Google Play Store).",
-    tech: ["Android Studio", "Java"],
-    href: "https://play.google.com/store/apps/details?id=com.jy.mywatchlist&hl=en_CA",
-  },
-];
+export type Branch = {
+  id: string;
+  label: string;
+  short?: string; // label on small screens
+  title: string;
+  summary: string;
+  stats?: string[];
+  scene: Scene;
+  entries: Entry[];
+};
 
-export const art = [
-  "https://storage.googleapis.com/art-imgs/art/GJAWFWCWkAE7hdp.jfif.jpg",
-  "https://storage.googleapis.com/art-imgs/art/GKFu2nMXwAADO5n.jfif.jpg",
-  "https://storage.googleapis.com/art-imgs/art/miku-nice-boat.jpg",
-  "https://storage.googleapis.com/art-imgs/art/ahri-pool-party.jpg",
-  "https://storage.googleapis.com/art-imgs/art/4-jan6.jpg",
-  "https://storage.googleapis.com/art-imgs/art/nyancatv4.jpg",
-  "https://storage.googleapis.com/art-imgs/art/Faz1eeIWQAEs0hp.jfif.jpg",
-  "https://storage.googleapis.com/art-imgs/art/FfjrX2gWIAA6Cu6.jfif.jpg",
-  "https://storage.googleapis.com/art-imgs/art/84-comms-chompy-character.jpg",
+export const branches: Branch[] = [
+  {
+    id: "art",
+    label: "Art",
+    title: "Art",
+    summary: "Drawing since 2019. Character illustration, fan art and commissions.",
+    scene: { kind: "image", src: "/art/gjawfwcwkae7hdp.jpg" },
+    entries: [
+      {
+        date: "2019-01",
+        when: "2019",
+        title: "Started drawing",
+        detail: "Picked up a pen and a tablet and drew a little every day.",
+      },
+      {
+        date: "2021-03",
+        title: "First commission",
+        detail: "Opened commissions for character illustrations.",
+        placeholder: true,
+      },
+      {
+        date: "2022-10",
+        title: "Halloween series",
+        detail: "A spooky set of illustrations with full backgrounds.",
+        placeholder: true,
+      },
+      {
+        date: "2024-01",
+        title: "84th commission",
+        detail: "Still taking character commissions between everything else.",
+        placeholder: true,
+      },
+    ],
+  },
+  {
+    id: "work",
+    label: "Work",
+    title: "Professional work",
+    summary: "Software engineering, from Waterloo math to growth teams in fintech.",
+    scene: { kind: "code" },
+    entries: [
+      {
+        date: "2020-09",
+        end: "2025-04",
+        when: "2020 – 2025",
+        title: "University of Waterloo",
+        detail: "Bachelor of Mathematics, Computational Mathematics, minor in Computing.",
+      },
+      {
+        date: "2023-01",
+        end: "2023-05",
+        title: "Software Engineering Intern",
+        org: "Castodia (YC W20)",
+        detail:
+          "Rebuilt the Database Connector end to end for ~44K users. Cut the runtime of ~490K scheduled queries by 23%.",
+      },
+      {
+        date: "2025-08",
+        end: "2026-06",
+        title: "Software Engineer (L3), Growth & Onboarding",
+        org: "Kikoff",
+        detail:
+          "Designed Kikoff's AI-assisted coding interview, closed a billing exploit, and ran 12+ A/B tests on onboarding and payments.",
+      },
+      {
+        date: "2026-06",
+        end: "2026-08",
+        title: "Software Engineer (L4), Growth & Frontend",
+        org: "Kikoff",
+        detail:
+          "Led the onboarding migration from SolidJS back to React and launched cash referrals across backend, web and mobile.",
+      },
+    ],
+  },
+  {
+    id: "refern",
+    label: "refern / refdrop",
+    short: "refern",
+    title: "refern & refdrop",
+    summary: "Tools for artists. refern organizes references. refdrop takes in commission requests.",
+    stats: ["23K+ users on v1", "400+ paying customers", "10 languages"],
+    scene: {
+      kind: "collage",
+      srcs: [
+        "/art/miku-nice-boat.jpg",
+        "/art/faz1eeiwqaes0hp.jpg",
+        "/art/ffjrx2gwiaa6cu6.jpg",
+        "/art/gkfu2nmxwaado5n.jpg",
+        "/art/ahri-pool-party.jpg",
+        "/art/nyancatv4.jpg",
+        "/art/4-jan6.jpg",
+      ],
+    },
+    entries: [
+      {
+        date: "2023-02",
+        end: "2025-09",
+        title: "refern web (v1)",
+        detail:
+          "A web app for saving and organizing art references. Grew to 23K+ users and 300+ paying customers, with visual similarity search over 200K+ images.",
+        href: "https://refern.app",
+      },
+      {
+        date: "2025-09",
+        title: "Started the refern desktop app",
+        detail: "Rebuilt refern as a fast, local-first desktop app in Tauri, Rust and SQLite.",
+      },
+      {
+        date: "2026-01",
+        end: "present",
+        title: "Founded Refern Labs",
+        detail:
+          "Desktop, web, clipper and cloud sharing. 400+ paying customers in 10 languages, 55+ releases.",
+        href: "https://refern.app",
+      },
+      {
+        date: "2026-10",
+        end: "present",
+        title: "Launched refdrop",
+        detail:
+          "Commission intake for artists: clients drop references through a link, no account needed.",
+        href: "https://refdrop.to",
+      },
+    ],
+  },
+  {
+    id: "hobby",
+    label: "Hobby",
+    title: "Hobbies",
+    summary: "Away from the desk: lifting, climbing, and slowly learning music.",
+    scene: { kind: "image", src: "/art/84-comms-chompy-character.jpg" },
+    entries: [
+      {
+        date: "2021-05",
+        title: "Started lifting",
+        detail: "Three days a week, most weeks.",
+        placeholder: true,
+      },
+      {
+        date: "2022-08",
+        title: "First bouldering session",
+        detail: "Fell off a V1 a lot. Came back the next week.",
+        placeholder: true,
+      },
+      {
+        date: "2024-06",
+        title: "Sent a first V5",
+        detail: "Took a whole summer of projecting.",
+        placeholder: true,
+      },
+      {
+        date: "2026-03",
+        title: "Learning guitar",
+        detail: "Chords first, then songs. Piano is next on the list.",
+        placeholder: true,
+      },
+    ],
+  },
 ];

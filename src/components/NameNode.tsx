@@ -1,0 +1,139 @@
+"use client";
+
+import { useRef, useState } from "react";
+import { motion } from "motion/react";
+import { links, profile } from "@/content";
+import { NAME_DOT_Y } from "@/lib/timeline";
+import { EASE_OUT } from "@/lib/motion";
+
+type Props = { width: number; touch: boolean; reduceMotion: boolean };
+
+// The name and the seed dot. Hovering (or tapping) it sprouts links.
+export function NameNode({ width, touch, reduceMotion }: Props) {
+  const [open, setOpen] = useState(false);
+  const [seen, setSeen] = useState(false);
+  const closeTimer = useRef<number>(undefined);
+
+  const show = (next: boolean) => {
+    window.clearTimeout(closeTimer.current);
+    if (next) {
+      setOpen(true);
+      setSeen(true);
+    } else {
+      closeTimer.current = window.setTimeout(() => setOpen(false), 160);
+    }
+  };
+
+  const dx = Math.max(110, Math.min(220, width / 2 - 76));
+  const ends = [
+    { x: -dx, y: -10 },
+    { x: -dx * 0.78, y: 50 },
+    { x: dx * 0.78, y: 50 },
+    { x: dx, y: -10 },
+  ];
+  const instant = { duration: 0 };
+
+  return (
+    <div
+      className="absolute left-1/2 top-0 -translate-x-1/2"
+      style={{ width: dx * 2 + 200, height: NAME_DOT_Y + 90 }}
+      onPointerEnter={(e) => e.pointerType === "mouse" && show(true)}
+      onPointerLeave={(e) => e.pointerType === "mouse" && show(false)}
+      onFocus={() => show(true)}
+      onBlur={(e) => !e.currentTarget.contains(e.relatedTarget) && show(false)}
+    >
+      <motion.button
+        type="button"
+        onClick={() => touch && show(!open)}
+        aria-expanded={open}
+        aria-label={`${profile.name}: show links`}
+        className="absolute left-1/2 top-[52px] w-[min(92vw,40rem)] -translate-x-1/2 cursor-default text-center outline-none"
+        initial={reduceMotion ? false : { opacity: 0, y: 10, filter: "blur(8px)" }}
+        animate={{ opacity: 1, y: 0, filter: "blur(0px)" }}
+        transition={{ duration: 0.7, ease: EASE_OUT }}
+      >
+        <span className="block text-4xl font-semibold tracking-tight sm:text-6xl">
+          {profile.name}
+        </span>
+        <span className="mx-auto mt-3 block max-w-[30ch] font-mono text-[10px] uppercase tracking-[0.14em] text-muted sm:max-w-none sm:text-[11px] sm:tracking-[0.18em]">
+          {profile.tagline}
+        </span>
+      </motion.button>
+
+      {/* The dot, with a pulse that hints it can be opened. */}
+      <div className="absolute left-1/2" style={{ top: NAME_DOT_Y }}>
+        {!seen && !reduceMotion && (
+          <span className="pulse absolute -left-[5px] -top-[5px] size-[10px] rounded-full bg-ink" />
+        )}
+        <motion.span
+          className="absolute -left-[5px] -top-[5px] block size-[10px] rounded-full bg-ink"
+          initial={reduceMotion ? false : { scale: 0 }}
+          animate={{ scale: open ? 1.4 : 1 }}
+          transition={{ type: "spring", stiffness: 500, damping: 26, delay: open ? 0 : 0.35 }}
+        />
+        <motion.span
+          className="absolute left-4 top-[-7px] whitespace-nowrap font-mono text-[10px] text-muted"
+          initial={{ opacity: 0 }}
+          animate={{ opacity: seen ? 0 : 1 }}
+          transition={{ duration: 0.3, delay: seen ? 0 : 1.6 }}
+        >
+          {touch ? "← tap my name" : "← hover my name"}
+        </motion.span>
+
+        <svg className="absolute left-0 top-0 overflow-visible" width={1} height={1} aria-hidden>
+          {ends.map((p, i) => (
+            <motion.path
+              key={i}
+              d={`M 0 0 C ${p.x * 0.45} 0, ${p.x * 0.55} ${p.y}, ${p.x} ${p.y}`}
+              fill="none"
+              stroke="currentColor"
+              strokeWidth={1.25}
+              initial={false}
+              animate={{ pathLength: open ? 1 : 0, opacity: open ? 1 : 0 }}
+              transition={
+                reduceMotion
+                  ? instant
+                  : { duration: open ? 0.35 : 0.15, ease: EASE_OUT, delay: open ? i * 0.04 : 0 }
+              }
+            />
+          ))}
+        </svg>
+
+        {links.map((link, i) => {
+          const p = ends[i];
+          const left = p.x < 0;
+          return (
+            <a
+              key={link.href}
+              href={link.href}
+              target={link.href.startsWith("mailto:") ? undefined : "_blank"}
+              rel="noreferrer"
+              className="absolute whitespace-nowrap text-sm font-medium"
+              style={{
+                left: p.x,
+                top: p.y,
+                transform: `translate(${left ? "-100%" : "0"}, -50%)`,
+                pointerEvents: open ? "auto" : "none",
+              }}
+            >
+              <motion.span
+                className={`flex items-center gap-2 px-1 py-1 hover:underline ${left ? "flex-row-reverse" : ""}`}
+                style={{ marginLeft: left ? 0 : -4, marginRight: left ? -4 : 0 }}
+                initial={false}
+                animate={{ opacity: open ? 1 : 0, x: open ? 0 : left ? 8 : -8 }}
+                transition={
+                  reduceMotion
+                    ? instant
+                    : { duration: open ? 0.25 : 0.12, ease: EASE_OUT, delay: open ? 0.15 + i * 0.04 : 0 }
+                }
+              >
+                <span className="size-[6px] shrink-0 rounded-full bg-ink" />
+                {link.label}
+              </motion.span>
+            </a>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
