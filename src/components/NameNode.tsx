@@ -1,6 +1,6 @@
 "use client";
 
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { motion } from "motion/react";
 import { links, profile } from "@/content";
 import { NAME_DOT_Y } from "@/lib/timeline";
@@ -8,21 +8,32 @@ import { EASE_OUT } from "@/lib/motion";
 
 type Props = { width: number; touch: boolean; reduceMotion: boolean };
 
-// The name and the seed dot. Hovering (or tapping) it sprouts links.
+// The name and the seed dot. Clicking either sprouts links; they stay until closed.
 export function NameNode({ width, touch, reduceMotion }: Props) {
   const [open, setOpen] = useState(false);
   const [seen, setSeen] = useState(false);
-  const closeTimer = useRef<number>(undefined);
+  const [hot, setHot] = useState(false);
+  const root = useRef<HTMLDivElement>(null);
 
-  const show = (next: boolean) => {
-    window.clearTimeout(closeTimer.current);
-    if (next) {
-      setOpen(true);
-      setSeen(true);
-    } else {
-      closeTimer.current = window.setTimeout(() => setOpen(false), 160);
-    }
+  const toggle = (next = !open) => {
+    setOpen(next);
+    if (next) setSeen(true);
   };
+
+  // Close on a click outside or on Escape.
+  useEffect(() => {
+    if (!open) return;
+    const onDown = (e: PointerEvent) => {
+      if (!root.current?.contains(e.target as Node)) setOpen(false);
+    };
+    const onKey = (e: KeyboardEvent) => e.key === "Escape" && setOpen(false);
+    document.addEventListener("pointerdown", onDown);
+    window.addEventListener("keydown", onKey);
+    return () => {
+      document.removeEventListener("pointerdown", onDown);
+      window.removeEventListener("keydown", onKey);
+    };
+  }, [open]);
 
   const dx = Math.max(110, Math.min(220, width / 2 - 76));
   const ends = [
@@ -32,30 +43,32 @@ export function NameNode({ width, touch, reduceMotion }: Props) {
     { x: dx, y: -10 },
   ];
   const instant = { duration: 0 };
+  const hover = {
+    onPointerEnter: (e: React.PointerEvent) => e.pointerType === "mouse" && setHot(true),
+    onPointerLeave: () => setHot(false),
+  };
 
   return (
     <div
-      className="absolute left-1/2 top-0 -translate-x-1/2"
+      ref={root}
+      className="pointer-events-none absolute left-1/2 top-0 -translate-x-1/2"
       style={{ width: dx * 2 + 200, height: NAME_DOT_Y + 90 }}
-      onPointerEnter={(e) => e.pointerType === "mouse" && show(true)}
-      onPointerLeave={(e) => e.pointerType === "mouse" && show(false)}
-      onFocus={() => show(true)}
-      onBlur={(e) => !e.currentTarget.contains(e.relatedTarget) && show(false)}
+      onBlur={(e) => !e.currentTarget.contains(e.relatedTarget) && setOpen(false)}
     >
       <motion.button
         type="button"
-        onClick={() => touch && show(!open)}
+        onClick={() => toggle()}
+        {...hover}
         aria-expanded={open}
-        aria-label={`${profile.name}: show links`}
-        className="absolute left-1/2 top-[52px] w-[min(92vw,40rem)] -translate-x-1/2 cursor-default text-center outline-none"
+        aria-label={`${profile.name}: ${open ? "hide" : "show"} links`}
+        className="pointer-events-auto absolute left-1/2 w-[min(92vw,40rem)] -translate-x-1/2 cursor-pointer rounded-md text-center outline-offset-4"
+        style={{ top: NAME_DOT_Y - 118 }}
         initial={reduceMotion ? false : { opacity: 0, y: 10, filter: "blur(8px)" }}
         animate={{ opacity: 1, y: 0, filter: "blur(0px)" }}
         transition={{ duration: 0.7, ease: EASE_OUT }}
       >
-        <span className="block text-4xl font-semibold tracking-tight sm:text-6xl">
-          {profile.name}
-        </span>
-        <span className="mx-auto mt-3 block max-w-[30ch] font-mono text-[10px] uppercase tracking-[0.14em] text-muted sm:max-w-none sm:text-[11px] sm:tracking-[0.18em]">
+        <span className="block text-3xl font-semibold tracking-tight sm:text-4xl">{profile.name}</span>
+        <span className="mx-auto mt-2 block max-w-[30ch] font-mono text-[10px] uppercase tracking-[0.14em] text-muted sm:max-w-none sm:tracking-[0.18em]">
           {profile.tagline}
         </span>
       </motion.button>
@@ -68,8 +81,17 @@ export function NameNode({ width, touch, reduceMotion }: Props) {
         <motion.span
           className="absolute -left-[5px] -top-[5px] block size-[10px] rounded-full bg-ink"
           initial={reduceMotion ? false : { scale: 0 }}
-          animate={{ scale: open ? 1.4 : 1 }}
-          transition={{ type: "spring", stiffness: 500, damping: 26, delay: open ? 0 : 0.35 }}
+          animate={{ scale: open ? 1.5 : hot ? 1.3 : 1 }}
+          transition={{ type: "spring", stiffness: 500, damping: 26, delay: open || hot ? 0 : 0.35 }}
+        />
+        {/* A larger, invisible target around the small dot. */}
+        <button
+          type="button"
+          tabIndex={-1}
+          aria-hidden
+          onClick={() => toggle()}
+          {...hover}
+          className="pointer-events-auto absolute -left-5 -top-5 size-10 cursor-pointer rounded-full"
         />
         <motion.span
           className="absolute left-4 top-[-7px] whitespace-nowrap font-mono text-[10px] text-muted"
@@ -77,7 +99,7 @@ export function NameNode({ width, touch, reduceMotion }: Props) {
           animate={{ opacity: seen ? 0 : 1 }}
           transition={{ duration: 0.3, delay: seen ? 0 : 1.6 }}
         >
-          {touch ? "← tap my name" : "← hover my name"}
+          {touch ? "← tap my name" : "← click my name"}
         </motion.span>
 
         <svg className="absolute left-0 top-0 overflow-visible" width={1} height={1} aria-hidden>
@@ -108,6 +130,7 @@ export function NameNode({ width, touch, reduceMotion }: Props) {
               href={link.href}
               target={link.href.startsWith("mailto:") ? undefined : "_blank"}
               rel="noreferrer"
+              onFocus={() => toggle(true)}
               className="absolute whitespace-nowrap text-sm font-medium"
               style={{
                 left: p.x,
@@ -117,7 +140,7 @@ export function NameNode({ width, touch, reduceMotion }: Props) {
               }}
             >
               <motion.span
-                className={`flex items-center gap-2 px-1 py-1 hover:underline ${left ? "flex-row-reverse" : ""}`}
+                className={`flex items-center gap-2 px-1 py-2 hover:underline ${left ? "flex-row-reverse" : ""}`}
                 style={{ marginLeft: left ? 0 : -4, marginRight: left ? -4 : 0 }}
                 initial={false}
                 animate={{ opacity: open ? 1 : 0, x: open ? 0 : left ? 8 : -8 }}

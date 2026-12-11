@@ -1,7 +1,7 @@
 import { NOW, START_YEAR, branches, type Branch, type Entry } from "@/content";
 
 // Vertical layout of the tree, in px from the top of the tree.
-export const NAME_DOT_Y = 200;
+export const NAME_DOT_Y = 360; // low enough that the name sits near the middle of the first screen
 export const SPLIT_Y = NAME_DOT_Y + 220; // where the branches become straight
 export const TIME_TOP = SPLIT_Y + 110; // y of January of START_YEAR
 const YEAR_MIN = 160;
