@@ -1,57 +1,47 @@
 @import "tailwindcss";
 
+/* The site is a watercolor on paper, so it has one light palette. */
 :root {
-  --paper: #f4f2ed;
-  --ink: #151515;
-  --muted: #74716b;
-}
-
-@media (prefers-color-scheme: dark) {
-  :root {
-    --paper: #111110;
-    --ink: #ecebe7;
-    --muted: #8d8a83;
-  }
+  color-scheme: light;
+  --paper: #f3eee3;
+  --ink: #2a2723;
+  --muted: #6f675c;
 }
 
 @theme inline {
   --color-paper: var(--paper);
   --color-ink: var(--ink);
   --color-muted: var(--muted);
-  --font-sans: var(--font-geist-sans);
-  --font-mono: var(--font-geist-mono);
+  --font-serif: var(--font-instrument);
+  --font-body: var(--font-garamond);
+  --font-hand: var(--font-caveat);
 }
 
 body {
   background: var(--paper);
   color: var(--ink);
+  font-family: var(--font-garamond), Georgia, serif;
 }
 
 ::selection {
-  background: var(--ink);
-  color: var(--paper);
+  background: rgb(166 70 58 / 0.25);
 }
 
-/* The hint ring on the name dot. */
-.pulse {
-  animation: pulse 2.4s cubic-bezier(0.22, 1, 0.36, 1) infinite;
+/* A sheet of cream paper with faint watercolor stains. */
+.paper {
+  background-color: #fbf8f0;
+  background-image:
+    radial-gradient(circle at 88% 8%, rgb(214 150 120 / 0.12), transparent 38%),
+    radial-gradient(circle at 6% 94%, rgb(120 160 170 / 0.12), transparent 42%);
+  scrollbar-width: thin;
+  scrollbar-color: rgb(42 39 35 / 0.25) transparent;
 }
 
-@keyframes pulse {
-  from {
-    transform: scale(1);
-    opacity: 0.45;
-  }
-  to {
-    transform: scale(3.4);
-    opacity: 0;
-  }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .pulse {
-    animation: none;
-  }
+/* Handwritten labels on the water: a soft paper-colored halo keeps them legible. */
+.hand-label {
+  text-shadow:
+    0 0 6px rgb(243 238 227 / 0.95),
+    0 0 12px rgb(243 238 227 / 0.7);
 }
 
 /* Film grain over the whole page. A noise tile jitters a few times a second,
@@ -59,13 +49,6 @@ body {
 :root {
   --grain-opacity: 0.14;
   --grain-blend: multiply;
-}
-
-@media (prefers-color-scheme: dark) {
-  :root {
-    --grain-opacity: 0.09;
-    --grain-blend: screen;
-  }
 }
 
 .grain {

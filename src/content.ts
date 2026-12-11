@@ -1,12 +1,10 @@
 // All site content. Edit here, not in components.
 // Dates are "YYYY-MM". Entries marked `placeholder: true` are made up: replace them.
 
-export const NOW = "2026-12";
-export const START_YEAR = 2019;
-
 export const profile = {
   name: "Jackson Ye",
   roles: ["Software engineer", "Founder of refern", "Artist"],
+  bio: "I build tools for artists at Refern Labs, and I draw characters in between.",
   email: "jacksonye24@gmail.com",
 };
 
@@ -17,11 +15,8 @@ export const links = [
   { label: "Email", href: "mailto:jacksonye24@gmail.com" },
 ];
 
-// The graphic drawn in dither behind a focused branch.
-export type Scene =
-  | { kind: "image"; src: string }
-  | { kind: "collage"; srcs: string[] }
-  | { kind: "code" };
+// The object that floats in the pond for each part of my life.
+export type PondObject = "brush" | "boat" | "bottle" | "hat";
 
 export type Entry = {
   date: string;
@@ -36,22 +31,33 @@ export type Entry = {
 
 export type Branch = {
   id: string;
-  label: string;
-  short?: string; // label on small screens
+  label: string; // handwritten next to the object
+  object: PondObject;
   title: string;
   summary: string;
   stats?: string[];
-  scene: Scene;
+  images?: string[]; // shown as small prints on the sheet
   entries: Entry[];
 };
 
 export const branches: Branch[] = [
   {
     id: "art",
-    label: "Art",
+    label: "art",
+    object: "brush",
     title: "Art",
     summary: "Drawing since 2019. Character illustration, fan art and commissions.",
-    scene: { kind: "image", src: "/art/gjawfwcwkae7hdp.jpg" },
+    images: [
+      "/art/gjawfwcwkae7hdp.jpg",
+      "/art/miku-nice-boat.jpg",
+      "/art/faz1eeiwqaes0hp.jpg",
+      "/art/ffjrx2gwiaa6cu6.jpg",
+      "/art/gkfu2nmxwaado5n.jpg",
+      "/art/ahri-pool-party.jpg",
+      "/art/nyancatv4.jpg",
+      "/art/4-jan6.jpg",
+      "/art/84-comms-chompy-character.jpg",
+    ],
     entries: [
       {
         date: "2019-01",
@@ -81,10 +87,10 @@ export const branches: Branch[] = [
   },
   {
     id: "work",
-    label: "Work",
+    label: "work",
+    object: "boat",
     title: "Professional work",
     summary: "Software engineering, from Waterloo math to growth teams in fintech.",
-    scene: { kind: "code" },
     entries: [
       {
         date: "2020-09",
@@ -121,23 +127,11 @@ export const branches: Branch[] = [
   },
   {
     id: "refern",
-    label: "refern / refdrop",
-    short: "refern",
+    label: "refern & refdrop",
+    object: "bottle",
     title: "refern & refdrop",
     summary: "Tools for artists. refern organizes references. refdrop takes in commission requests.",
     stats: ["23K+ users on v1", "400+ paying customers", "10 languages"],
-    scene: {
-      kind: "collage",
-      srcs: [
-        "/art/miku-nice-boat.jpg",
-        "/art/faz1eeiwqaes0hp.jpg",
-        "/art/ffjrx2gwiaa6cu6.jpg",
-        "/art/gkfu2nmxwaado5n.jpg",
-        "/art/ahri-pool-party.jpg",
-        "/art/nyancatv4.jpg",
-        "/art/4-jan6.jpg",
-      ],
-    },
     entries: [
       {
         date: "2023-02",
@@ -172,10 +166,10 @@ export const branches: Branch[] = [
   },
   {
     id: "hobby",
-    label: "Hobby",
+    label: "hobbies",
+    object: "hat",
     title: "Hobbies",
     summary: "Away from the desk: lifting, climbing, and slowly learning music.",
-    scene: { kind: "image", src: "/art/84-comms-chompy-character.jpg" },
     entries: [
       {
         date: "2021-05",
