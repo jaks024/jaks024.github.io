@@ -19,7 +19,7 @@ import {
   branchPath,
   buildLayout,
   focusArea,
-  targetFraction,
+  targetStrands,
   when,
   type Placed,
 } from "@/lib/timeline";
@@ -127,7 +127,8 @@ export function Tree() {
     let best = 0;
     let dist = Infinity;
     branches.forEach((_, i) => {
-      const d = Math.abs(targetFraction(i, focus, mobile) * width - x);
+      if (i === focus) return;
+      const d = Math.abs(targetStrands(i, focus, mobile)[0] * width - x);
       if (d < dist) [best, dist] = [i, d];
     });
     return { best, dist };
@@ -137,8 +138,10 @@ export function Tree() {
     return { x: e.clientX - r.left, y: e.clientY - r.top };
   };
   const inTimeBand = (y: number) => y > SPLIT_Y - 40 && y < layout.straightEnd + 60;
-  const inFocusArea = (x: number) =>
-    focus !== null && x < focusArea(mobile).right * width - 20;
+  const inFocusArea = (x: number) => {
+    const { left, right } = focusArea(mobile);
+    return focus !== null && x > left * width - 16 && x < right * width + 16;
+  };
 
   // Mouse: a line takes focus when the pointer comes near it.
   const onPointerMove = (e: React.PointerEvent) => {
@@ -148,7 +151,7 @@ export function Tree() {
     window.clearTimeout(clearTimer.current);
     if (inFocusArea(x)) return;
     const { best, dist } = nearest(x);
-    const threshold = focus === null ? Math.min(64, width * 0.1) : 30;
+    const threshold = focus === null ? Math.min(64, width * 0.1) : 18;
     if (dist <= threshold && best !== focus) setFocusTo(best);
   };
 
@@ -199,7 +202,11 @@ export function Tree() {
               <rect ref={maskEdge} x={-4000} y={0} width={12000} height={90} fill="url(#reveal-fade)" />
             </mask>
           </defs>
-          <g mask="url(#reveal)">
+          <g
+            mask="url(#reveal)"
+            className="transition-opacity duration-200"
+            style={{ opacity: mobile && focus !== null ? 0 : 1 }}
+          >
             {layout.years.map(({ year, y }) => (
               <g key={year}>
                 <line x1={0} x2={width} y1={y} y2={y} stroke="currentColor" strokeOpacity={0.09} strokeDasharray="2 6" />
@@ -223,7 +230,7 @@ export function Tree() {
           key={branch.id}
           branch={branch}
           placed={layout.branches[i]}
-          target={targetFraction(i, focus, mobile)}
+          target={targetStrands(i, focus, mobile)}
           width={width}
           widthMV={widthMV}
           reveal={reveal}
@@ -265,7 +272,7 @@ export function Tree() {
 type BranchProps = {
   branch: Branch;
   placed: Placed[];
-  target: number;
+  target: [number, number];
   width: number;
   widthMV: MotionValue<number>;
   reveal: MotionValue<number>;
@@ -276,30 +283,27 @@ type BranchProps = {
 };
 
 function BranchView({ branch, placed, target, width, widthMV, reveal, mobile, state, reduce, onSelect }: BranchProps) {
-  const frac = useSpring(target, LAYOUT_SPRING);
+  const [targetL, targetR] = target;
+  const fracL = useSpring(targetL, LAYOUT_SPRING);
+  const fracR = useSpring(targetR, LAYOUT_SPRING);
   const lastMobile = useRef(mobile);
   useEffect(() => {
     // A breakpoint change is not a user action: move there at once.
-    if (reduce || lastMobile.current !== mobile) frac.jump(target);
-    else frac.set(target);
+    const now = reduce || lastMobile.current !== mobile;
+    for (const [spring, to] of [[fracL, targetL], [fracR, targetR]] as const) {
+      if (now) spring.jump(to);
+      else spring.set(to);
+    }
     lastMobile.current = mobile;
-  }, [target, mobile, reduce, frac]);
+  }, [targetL, targetR, mobile, reduce, fracL, fracR]);
 
-  const path = useRef<SVGPathElement>(null);
-  const dots = useRef<SVGGElement>(null);
-  const pen = useRef<SVGCircleElement>(null);
+  const right = useRef<SVGGElement>(null);
   const column = useRef<HTMLDivElement>(null);
-  const [initialLeft] = useState(() => `${target * 100}%`);
-  useBind([frac, widthMV], ([f, w]) => {
-    const x = f * w;
-    path.current?.setAttribute("d", branchPath(x, w / 2, layout.straightEnd, layout.bottomDot));
-    dots.current?.setAttribute("transform", `translate(${x} 0)`);
-    pen.current?.setAttribute("cx", String(x));
-    if (column.current) column.current.style.left = `${f * 100}%`;
-  });
-  useBind([reveal], ([r]) => {
-    pen.current?.setAttribute("cy", String(Math.min(Math.max(r, SPLIT_Y), layout.straightEnd)));
-    pen.current?.setAttribute("opacity", r > SPLIT_Y && r < layout.straightEnd - 4 ? "1" : "0");
+  const [initialLeft] = useState(() => `${targetL * 100}%`);
+  useBind([fracL, fracR, widthMV], ([l, r, w]) => {
+    if (column.current) column.current.style.left = `${l * 100}%`;
+    // Closed, the right strand lies on the left one: hide it so the line is not drawn twice.
+    if (right.current) right.current.style.opacity = Math.abs(r - l) * w < 0.5 ? "0" : "1";
   });
 
   const focused = state === "focused";
@@ -317,34 +321,10 @@ function BranchView({ branch, placed, target, width, widthMV, reveal, mobile, st
           animate={{ opacity: state === "pushed" ? 0.4 : 1 }}
           transition={fade}
         >
-          <g mask="url(#reveal)">
-            <motion.path
-              ref={path}
-              fill="none"
-              stroke="currentColor"
-              animate={{ strokeWidth: focused ? 1.75 : 1.25 }}
-              transition={fade}
-            />
-            <g ref={dots}>
-              {placed.map((e) => (
-                <g key={e.title}>
-                  {e.endY !== undefined && (
-                    <rect x={-1.5} y={e.y} width={3} height={e.endY - e.y} rx={1.5} fill="currentColor" />
-                  )}
-                  <line x1={5} x2={12} y1={e.y} y2={e.y} stroke="currentColor" strokeWidth={1.25} />
-                  <motion.circle
-                    cx={0}
-                    cy={e.y}
-                    stroke="currentColor"
-                    strokeWidth={1.25}
-                    animate={{ r: focused ? 4.5 : 3.5, fill: focused ? "var(--ink)" : "var(--paper)" }}
-                    transition={fade}
-                  />
-                </g>
-              ))}
-            </g>
+          <Strand frac={fracL} widthMV={widthMV} reveal={reveal} placed={placed} side={1} focused={focused} fade={fade} />
+          <g ref={right}>
+            <Strand frac={fracR} widthMV={widthMV} reveal={reveal} placed={placed} side={-1} focused={focused} fade={fade} />
           </g>
-          <circle ref={pen} r={2.5} fill="currentColor" opacity={0} />
         </motion.svg>
       )}
 
@@ -357,7 +337,8 @@ function BranchView({ branch, placed, target, width, widthMV, reveal, mobile, st
           }}
           onFocus={(e) => e.currentTarget.matches(":focus-visible") && state !== "focused" && onSelect()}
           className="pointer-events-auto absolute left-3 whitespace-nowrap rounded-sm px-1 font-mono text-[11px] uppercase tracking-[0.14em] outline-offset-2"
-          style={{ top: SPLIT_Y - 28 }}
+          // Pushed lines sit close together: their labels run down the line instead.
+          style={{ top: SPLIT_Y - 28, writingMode: state === "pushed" ? "vertical-rl" : undefined }}
           initial={reduce ? false : { opacity: 0, y: 6 }}
           animate={{
             opacity: state === "idle" ? 1 : state === "focused" ? 0 : mobile ? 0 : 0.55,
@@ -391,17 +372,80 @@ function BranchView({ branch, placed, target, width, widthMV, reveal, mobile, st
   );
 }
 
+// One strand of a branch: its path, its entry dots and its pen tip, written straight to the DOM.
+function useStrand(widthMV: MotionValue<number>, frac: MotionValue<number>, reveal: MotionValue<number>) {
+  const path = useRef<SVGPathElement>(null);
+  const dots = useRef<SVGGElement>(null);
+  const pen = useRef<SVGCircleElement>(null);
+  useBind([frac, widthMV], ([f, w]) => {
+    const x = f * w;
+    path.current?.setAttribute("d", branchPath(x, w / 2, layout.straightEnd, layout.bottomDot));
+    dots.current?.setAttribute("transform", `translate(${x} 0)`);
+    pen.current?.setAttribute("cx", String(x));
+  });
+  useBind([reveal], ([r]) => {
+    pen.current?.setAttribute("cy", String(Math.min(Math.max(r, SPLIT_Y), layout.straightEnd)));
+    pen.current?.setAttribute("opacity", r > SPLIT_Y && r < layout.straightEnd - 4 ? "1" : "0");
+  });
+  return { path, dots, pen };
+}
+
+type StrandProps = {
+  frac: MotionValue<number>;
+  widthMV: MotionValue<number>;
+  reveal: MotionValue<number>;
+  placed: Placed[];
+  side: 1 | -1; // which way the entry ticks point
+  focused: boolean;
+  fade: { duration: number; ease: typeof EASE_OUT };
+};
+
+function Strand({ frac, widthMV, reveal, placed, side, focused, fade }: StrandProps) {
+  const { path, dots, pen } = useStrand(widthMV, frac, reveal);
+  return (
+    <>
+      <g mask="url(#reveal)">
+        <motion.path
+          ref={path}
+          fill="none"
+          stroke="currentColor"
+          animate={{ strokeWidth: focused ? 1.75 : 1.25 }}
+          transition={fade}
+        />
+        <g ref={dots}>
+          {placed.map((e) => (
+            <g key={e.title}>
+              {e.endY !== undefined && (
+                <rect x={-1.5} y={e.y} width={3} height={e.endY - e.y} rx={1.5} fill="currentColor" />
+              )}
+              <line x1={5 * side} x2={12 * side} y1={e.y} y2={e.y} stroke="currentColor" strokeWidth={1.25} />
+              <motion.circle
+                cx={0}
+                cy={e.y}
+                stroke="currentColor"
+                strokeWidth={1.25}
+                animate={{ r: focused ? 4.5 : 3.5, fill: focused ? "var(--ink)" : "var(--paper)" }}
+                transition={fade}
+              />
+            </g>
+          ))}
+        </g>
+      </g>
+      <circle ref={pen} r={2.5} fill="currentColor" opacity={0} />
+    </>
+  );
+}
 
 type PanelProps = { branch: Branch; placed: Placed[]; left: number; right: number; reduce: boolean };
 
-// The open branch: a dithered graphic and the full entries, in the space the other lines left.
+// The open branch: a dithered graphic and the full entries, between its two strands.
 function FocusPanel({ branch, placed, left, right, reduce }: PanelProps) {
   const dur = (s: number) => (reduce ? 0 : s);
   const bandHeight = layout.straightEnd - SPLIT_Y;
   return (
     <motion.div
       className="absolute top-0 h-full"
-      style={{ left: `calc(${left * 100}% + 28px)`, width: `calc(${(right - left) * 100}% - 52px)` }}
+      style={{ left: `calc(${left * 100}% + 28px)`, width: `calc(${(right - left) * 100}% - 56px)` }}
       initial={{ opacity: 0 }}
       animate={{ opacity: 1, transition: { duration: dur(0.25), delay: dur(0.08), ease: EASE_OUT } }}
       exit={{ opacity: 0, transition: { duration: dur(0.12) } }}

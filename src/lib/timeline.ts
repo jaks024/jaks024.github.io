@@ -1,4 +1,4 @@
-import { NOW, START_YEAR, type Branch, type Entry } from "@/content";
+import { NOW, START_YEAR, branches, type Branch, type Entry } from "@/content";
 
 // Vertical layout of the tree, in px from the top of the tree.
 export const NAME_DOT_Y = 200;
@@ -9,21 +9,27 @@ export const ENTRY_GAP = 128; // room for one expanded entry
 const CONVERGE = 220;
 
 // Horizontal positions, as fractions of the tree width.
+// `edge` and `step` place the lines pushed aside; `half` is how far a split line opens.
 const FRACTIONS = {
-  desktop: { base: [0.2, 0.4, 0.6, 0.8], anchor: 0.1, pushed: [0.78, 0.86, 0.94] },
-  mobile: { base: [0.18, 0.4, 0.62, 0.84], anchor: 0.12, pushed: [0.86, 0.92, 0.98] },
+  desktop: { base: [0.2, 0.4, 0.6, 0.8], edge: 0.05, step: 0.035, half: 0.33 },
+  mobile: { base: [0.18, 0.4, 0.62, 0.84], edge: 0.03, step: 0.025, half: 0.38 },
 };
 
-export function targetFraction(index: number, focus: number | null, mobile: boolean) {
+// Each branch is two strands. Apart from focus they lie on top of each other as one line.
+// The focused branch splits open around the middle; the others move out to the side they
+// were on, in order.
+export function targetStrands(index: number, focus: number | null, mobile: boolean): [number, number] {
   const f = mobile ? FRACTIONS.mobile : FRACTIONS.desktop;
-  if (focus === null) return f.base[index];
-  if (index === focus) return f.anchor;
-  return f.pushed[index < focus ? index : index - 1];
+  if (focus === null) return [f.base[index], f.base[index]];
+  if (index === focus) return [0.5 - f.half, 0.5 + f.half];
+  const x =
+    index < focus ? f.edge + index * f.step : 1 - f.edge - (branches.length - 1 - index) * f.step;
+  return [x, x];
 }
 
 export function focusArea(mobile: boolean) {
   const f = mobile ? FRACTIONS.mobile : FRACTIONS.desktop;
-  return { left: f.anchor, right: f.pushed[0] };
+  return { left: 0.5 - f.half, right: 0.5 + f.half };
 }
 
 const parse = (d: string) => {
