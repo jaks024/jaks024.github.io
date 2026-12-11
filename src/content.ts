@@ -6,7 +6,7 @@ export const START_YEAR = 2019;
 
 export const profile = {
   name: "Jackson Ye",
-  tagline: "Software engineer, founder of refern, artist",
+  roles: ["Software engineer", "Founder of refern", "Artist"],
   email: "jacksonye24@gmail.com",
 };
 
