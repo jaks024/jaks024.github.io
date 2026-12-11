@@ -2,11 +2,11 @@
 
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { AnimatePresence, MotionConfig, motion } from "motion/react";
-import { type Branch, branches, links, profile } from "@/content";
+import { type PondObject, branches, profile } from "@/content";
 import { EASE_OUT } from "@/lib/motion";
+import { About } from "./About";
 import { PondLife } from "./life";
-import { deckle } from "./paint";
-import { makeLayout, paintObject, paintSurface, paintWater } from "./scene";
+import { NOTE_TILT, makeLayout, paintObject, paintSurface, paintWater } from "./scene";
 import { Sheet } from "./Sheet";
 
 // The screen size the pond is painted for. Small height changes (a phone's address bar
@@ -35,7 +35,6 @@ function subscribe(onChange: () => void) {
 }
 
 const dprOf = () => Math.min(2, window.devicePixelRatio || 1);
-const PAPER_EDGE = deckle(3);
 const CANVAS = "pointer-events-none absolute left-0 top-0 opacity-0 transition-opacity duration-1000 group-data-[ready=true]:opacity-100";
 
 export function Pond() {
@@ -54,6 +53,7 @@ export function Pond() {
   const life = useRef<PondLife | null>(null);
   const opener = useRef<HTMLElement | null>(null);
   const [open, setOpen] = useState<string | null>(null);
+  const [about, setAbout] = useState(true);
 
   useEffect(() => {
     if (!layout) return;
@@ -115,12 +115,35 @@ export function Pond() {
         <canvas ref={surface} aria-hidden className={CANVAS} />
         <canvas ref={top} aria-hidden className={CANVAS} />
 
+        {layout && (
+          <Floater
+            kind="note"
+            label="about me"
+            ariaLabel={`About ${profile.name}`}
+            index={0}
+            x={layout.note.x}
+            y={layout.note.y}
+            size={layout.objectSize * 1.15}
+            onNear={() => life.current?.ripple(layout.note.x, layout.note.y, layout.objectSize * 0.8)}
+            onOpen={() => setAbout(true)}
+          >
+            <span
+              aria-hidden
+              className="absolute inset-0 grid place-items-center font-hand leading-none text-ink"
+              style={{ rotate: `${NOTE_TILT}rad`, fontSize: layout.objectSize * 0.19, paddingBottom: layout.objectSize * 0.12 }}
+            >
+              {profile.name}
+            </span>
+          </Floater>
+        )}
         {layout &&
           branches.map((b, i) => (
             <Floater
               key={b.id}
-              branch={b}
-              index={i}
+              kind={b.object}
+              label={b.label}
+              ariaLabel={`Open ${b.title}`}
+              index={i + 1}
               x={layout.spots[i].x}
               y={layout.spots[i].y}
               size={layout.objectSize}
@@ -132,7 +155,7 @@ export function Pond() {
             />
           ))}
 
-        <Card />
+        <About open={about} onShow={() => setAbout(true)} onHide={() => setAbout(false)} />
 
         <AnimatePresence>
           {layout && current >= 0 && (
@@ -149,70 +172,21 @@ export function Pond() {
   );
 }
 
-// The sheet of paper floating in the middle, with who I am and how to reach me.
-function Card() {
-  return (
-    <div className="pointer-events-none absolute inset-0 grid place-items-center p-6">
-      <motion.div
-        data-solid
-        className="pointer-events-auto"
-        initial={{ opacity: 0, scale: 0.94, rotate: -4 }}
-        animate={{ opacity: 1, scale: 1, rotate: [-1.8, -0.4], y: [-3, 3] }}
-        transition={{
-          opacity: { duration: 0.9, ease: EASE_OUT },
-          scale: { duration: 0.9, ease: EASE_OUT },
-          rotate: { duration: 7, repeat: Infinity, repeatType: "mirror", ease: "easeInOut" },
-          y: { duration: 5.5, repeat: Infinity, repeatType: "mirror", ease: "easeInOut" },
-        }}
-      >
-        <div style={{ filter: "drop-shadow(10px 16px 14px rgb(18 44 48 / 0.38))" }}>
-          <div
-            className="paper w-[min(380px,calc(100vw-56px))] px-6 pb-6 pt-5 sm:px-10 sm:pb-8 sm:pt-7"
-            style={{ clipPath: PAPER_EDGE }}
-          >
-            <p className="font-hand text-lg text-muted sm:text-xl">hello, I&apos;m</p>
-            <h1 className="font-serif text-[2.75rem] leading-none sm:text-6xl">{profile.name}</h1>
-            <ul className="mt-2 text-base italic leading-snug sm:mt-3 sm:text-lg">
-              {profile.roles.map((role) => (
-                <li key={role}>{role}</li>
-              ))}
-            </ul>
-            <p className="mt-3 text-[15px] leading-relaxed text-muted sm:mt-4 sm:text-[17px]">{profile.bio}</p>
-            <nav className="mt-4 flex flex-wrap gap-x-4 gap-y-0 font-hand text-xl sm:mt-5 sm:gap-x-5 sm:text-2xl">
-              {links.map((link) => (
-                <a
-                  key={link.href}
-                  href={link.href}
-                  target={link.href.startsWith("mailto:") ? undefined : "_blank"}
-                  rel="noreferrer"
-                  className="underline decoration-wavy decoration-1 underline-offset-4 transition-colors hover:text-[rgb(166_70_58)]"
-                >
-                  {link.label}
-                </a>
-              ))}
-            </nav>
-            <p className="mt-5 font-hand text-lg leading-tight text-muted sm:mt-6 [@media(max-height:700px)]:hidden">
-              Fish out anything floating in the pond to read more.
-            </p>
-          </div>
-        </div>
-      </motion.div>
-    </div>
-  );
-}
-
 type FloaterProps = {
-  branch: Branch;
+  kind: PondObject | "note";
+  label: string;
+  ariaLabel: string;
   index: number;
   x: number;
   y: number;
   size: number;
   onNear: () => void;
   onOpen: (el: HTMLElement) => void;
+  children?: React.ReactNode;
 };
 
 // One object bobbing on the water. Hovering stirs the water; clicking opens its sheet.
-function Floater({ branch, index, x, y, size, onNear, onOpen }: FloaterProps) {
+function Floater({ kind, label, ariaLabel, index, x, y, size, onNear, onOpen, children }: FloaterProps) {
   const art = useRef<HTMLCanvasElement>(null);
 
   useEffect(() => {
@@ -222,8 +196,8 @@ function Floater({ branch, index, x, y, size, onNear, onOpen }: FloaterProps) {
     c.height = Math.round(size * dpr);
     const ctx = c.getContext("2d")!;
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    paintObject(ctx, branch.object, size);
-  }, [branch.object, size]);
+    paintObject(ctx, kind, size);
+  }, [kind, size]);
 
   return (
     <motion.button
@@ -231,7 +205,7 @@ function Floater({ branch, index, x, y, size, onNear, onOpen }: FloaterProps) {
       onClick={(e) => onOpen(e.currentTarget)}
       onPointerEnter={onNear}
       onFocus={onNear}
-      aria-label={`Open ${branch.title}`}
+      aria-label={ariaLabel}
       className="group/obj absolute cursor-pointer rounded-full outline-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-dashed focus-visible:outline-[rgb(42_39_35/0.6)]"
       style={{ left: x - size / 2, top: y - size / 2, width: size, height: size }}
       initial={{ opacity: 0, scale: 0.7 }}
@@ -246,14 +220,13 @@ function Floater({ branch, index, x, y, size, onNear, onOpen }: FloaterProps) {
           y: { duration: 3.2 + index * 0.5, repeat: Infinity, repeatType: "mirror", ease: "easeInOut" },
         }}
       >
-        <canvas
-          ref={art}
-          className="size-full transition-transform duration-300 ease-out group-hover/obj:scale-110"
-          style={{ width: size, height: size }}
-        />
+        <span className="relative block size-full transition-transform duration-300 ease-out group-hover/obj:scale-110">
+          <canvas ref={art} className="size-full" style={{ width: size, height: size }} />
+          {children}
+        </span>
       </motion.span>
-      <span className="hand-label absolute left-1/2 top-[88%] -translate-x-1/2 whitespace-nowrap font-hand text-2xl leading-none text-ink transition-transform duration-300 group-hover/obj:-translate-y-0.5">
-        {branch.label}
+      <span className="hand-label absolute left-1/2 top-[88%] -translate-x-1/2 whitespace-nowrap font-hand text-xl leading-none text-ink sm:text-2xl transition-transform duration-300 group-hover/obj:-translate-y-0.5">
+        {label}
       </span>
     </motion.button>
   );

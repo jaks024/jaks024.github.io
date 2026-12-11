@@ -18,86 +18,193 @@ import {
 } from "./paint";
 
 export type Pad = { x: number; y: number; r: number; rot: number; flower: boolean };
+export type Spot = { x: number; y: number };
 
 export type Layout = {
   w: number;
   h: number;
   s: number; // scale of everything painted, from the screen size
   portrait: boolean;
-  cx: number;
-  cy: number;
-  rx: number;
-  ry: number;
-  paper: { x: number; y: number; w: number; h: number }; // kept clear in the middle
-  spots: { x: number; y: number }[]; // where the four objects float, in branch order
+  shore: Pt[]; // the water's edge in px; on the right it runs off the screen
+  cell: number;
+  cols: number;
+  rows: number;
+  field: Float32Array; // px from each grid cell to the nearest land, 0 on land
+  panel: { x: number; y: number; w: number; h: number }; // where the info panel sits
+  note: Spot; // the paper with my name
+  spots: Spot[]; // the four objects, in branch order
   objectSize: number;
   pads: Pad[];
 };
 
-// The pond is a superellipse: higher is squarer, so it fills more of the screen.
-const EXP = 3;
+// Shorelines as fractions of the screen, in order around the water. Points past the
+// right edge leave that side open water. The big bank of land is at the top left.
+const SHORES = {
+  wide: [
+    [1.2, -0.15],
+    [0.8, 0.05],
+    [0.62, 0.1],
+    [0.5, 0.2],
+    [0.36, 0.3],
+    [0.22, 0.38],
+    [0.1, 0.5],
+    [0.06, 0.68],
+    [0.12, 0.86],
+    [0.3, 0.95],
+    [0.52, 0.92],
+    [0.72, 0.99],
+    [1.2, 1.15],
+  ],
+  tall: [
+    [1.25, -0.1],
+    [0.72, 0.05],
+    [0.5, 0.11],
+    [0.32, 0.2],
+    [0.14, 0.3],
+    [0.06, 0.48],
+    [0.08, 0.72],
+    [0.2, 0.93],
+    [0.55, 1.02],
+    [1.25, 1.1],
+  ],
+};
 
-export function pondDist(l: Layout, x: number, y: number) {
-  return ((Math.abs(x - l.cx) / l.rx) ** EXP + (Math.abs(y - l.cy) / l.ry) ** EXP) ** (1 / EXP);
+// Where the note and the four objects float, as fractions of the screen.
+const FLOATERS = {
+  wide: { note: [0.56, 0.42], spots: [[0.7, 0.2], [0.86, 0.36], [0.8, 0.7], [0.47, 0.74]] },
+  tall: { note: [0.5, 0.25], spots: [[0.76, 0.12], [0.24, 0.36], [0.7, 0.36], [0.85, 0.24]] },
+};
+
+// A closed Catmull-Rom curve through the points.
+function spline(pts: Pt[], per: number): Pt[] {
+  const out: Pt[] = [];
+  const n = pts.length;
+  for (let i = 0; i < n; i++) {
+    const [p0, p1, p2, p3] = [pts[(i - 1 + n) % n], pts[i], pts[(i + 1) % n], pts[(i + 2) % n]];
+    for (let k = 0; k < per; k++) {
+      const t = k / per;
+      const t2 = t * t;
+      const t3 = t2 * t;
+      const at = (a: number, b: number, c: number, d: number) =>
+        0.5 * (2 * b + (-a + c) * t + (2 * a - 5 * b + 4 * c - d) * t2 + (-a + 3 * b - 3 * c + d) * t3);
+      out.push([at(p0[0], p1[0], p2[0], p3[0]), at(p0[1], p1[1], p2[1], p3[1])]);
+    }
+  }
+  return out;
 }
 
-export function pondPoint(l: Layout, a: number, k = 1): Pt {
-  const c = Math.cos(a);
-  const s = Math.sin(a);
-  return [
-    l.cx + Math.sign(c) * Math.abs(c) ** (2 / EXP) * l.rx * k,
-    l.cy + Math.sign(s) * Math.abs(s) ** (2 / EXP) * l.ry * k,
-  ];
+function insidePoly(poly: Pt[], x: number, y: number) {
+  let inside = false;
+  for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
+    const [xi, yi] = poly[i];
+    const [xj, yj] = poly[j];
+    if (yi > y !== yj > y && x < ((xj - xi) * (y - yi)) / (yj - yi) + xi) inside = !inside;
+  }
+  return inside;
+}
+
+// Distance from every grid cell to the nearest land (a two-pass chamfer transform).
+function distanceField(shore: Pt[], cols: number, rows: number, cell: number) {
+  const d = new Float32Array(cols * rows);
+  for (let j = 0; j < rows; j++) {
+    for (let i = 0; i < cols; i++) d[j * cols + i] = insidePoly(shore, i * cell, j * cell) ? 1e6 : 0;
+  }
+  const D = Math.SQRT2;
+  for (let j = 0; j < rows; j++) {
+    for (let i = 0; i < cols; i++) {
+      const k = j * cols + i;
+      let v = d[k];
+      if (v === 0) continue;
+      if (i > 0) v = Math.min(v, d[k - 1] + 1);
+      if (j > 0) {
+        v = Math.min(v, d[k - cols] + 1);
+        if (i > 0) v = Math.min(v, d[k - cols - 1] + D);
+        if (i < cols - 1) v = Math.min(v, d[k - cols + 1] + D);
+      }
+      d[k] = v;
+    }
+  }
+  for (let j = rows - 1; j >= 0; j--) {
+    for (let i = cols - 1; i >= 0; i--) {
+      const k = j * cols + i;
+      let v = d[k];
+      if (v === 0) continue;
+      if (i < cols - 1) v = Math.min(v, d[k + 1] + 1);
+      if (j < rows - 1) {
+        v = Math.min(v, d[k + cols] + 1);
+        if (i < cols - 1) v = Math.min(v, d[k + cols + 1] + D);
+        if (i > 0) v = Math.min(v, d[k + cols - 1] + D);
+      }
+      d[k] = v;
+    }
+  }
+  for (let k = 0; k < d.length; k++) d[k] = Math.min(d[k], 1e4) * cell;
+  return d;
+}
+
+export function shoreDist(l: Layout, x: number, y: number) {
+  const i = Math.max(0, Math.min(l.cols - 1, Math.round(x / l.cell)));
+  const j = Math.max(0, Math.min(l.rows - 1, Math.round(y / l.cell)));
+  return l.field[j * l.cols + i];
+}
+
+// Room to swim: the distance to the shore or to the screen edge, whichever is nearer.
+export function room(l: Layout, x: number, y: number) {
+  return Math.min(shoreDist(l, x, y), x, y, l.w - x, l.h - y);
+}
+
+// The way toward more room. Where the ground is flat, toward open water.
+export function roomGradient(l: Layout, x: number, y: number): Pt {
+  const e = l.cell;
+  let gx = room(l, x + e, y) - room(l, x - e, y);
+  let gy = room(l, x, y + e) - room(l, x, y - e);
+  if (gx === 0 && gy === 0) {
+    gx = l.w * 0.7 - x;
+    gy = l.h * 0.5 - y;
+  }
+  const len = Math.hypot(gx, gy) || 1;
+  return [gx / len, gy / len];
 }
 
 export function makeLayout(w: number, h: number): Layout {
   const s = Math.min(1.25, Math.max(0.6, Math.min(w, h) / 800));
   const portrait = w < h * 0.85;
-  const pw = Math.min(380, w - 56);
-  const ph = portrait ? 420 : 440; // about the card's real height
-  const objectSize = 120 * s;
-  // On a phone the objects float in the bands above and below the card.
-  const band = Math.max(objectSize * 0.55, (h - ph) / 4);
-  const spots = portrait
-    ? [
-        { x: 0.27 * w, y: band },
-        { x: 0.74 * w, y: band + 12 * s },
-        { x: 0.27 * w, y: h - band - 22 * s },
-        { x: 0.73 * w, y: h - band - 12 * s },
-      ]
-    : [
-        [0.2, 0.3],
-        [0.8, 0.27],
-        [0.21, 0.73],
-        [0.79, 0.7],
-      ].map(([fx, fy]) => ({ x: fx * w, y: fy * h }));
+  const rand = seeded(7);
+  const shape = SHORES[portrait ? "tall" : "wide"].map(([fx, fy]): Pt => [(fx + gauss(rand) * 0.01) * w, (fy + gauss(rand) * 0.01) * h]);
+  const shore = spline(shape, 12);
+  const cell = 10;
+  const cols = Math.ceil(w / cell) + 1;
+  const rows = Math.ceil(h / cell) + 1;
+  const objectSize = 116 * s;
+  const place = ([fx, fy]: number[]): Spot => ({ x: fx * w, y: fy * h });
+  const at = FLOATERS[portrait ? "tall" : "wide"];
+  const panelH = w < 640 ? h * 0.52 : Math.min(h * 0.8, 720);
   const l: Layout = {
     w,
     h,
     s,
     portrait,
-    cx: w / 2,
-    cy: h / 2,
-    rx: w / 2 - (portrait ? 12 : 40) * s,
-    ry: h / 2 - (portrait ? 26 : 34) * s,
-    paper: { x: w / 2 - pw / 2, y: h / 2 - ph / 2, w: pw, h: ph },
-    spots,
+    shore,
+    cell,
+    cols,
+    rows,
+    field: distanceField(shore, cols, rows, cell),
+    panel: { x: 0, y: h - panelH, w: w < 640 ? w : 460, h: panelH },
+    note: place(at.note),
+    spots: at.spots.map(place),
     objectSize,
     pads: [],
   };
 
-  // Lily pads in the open water, clear of the paper, the objects and each other.
-  const rand = seeded(7);
-  const want = portrait ? 7 : 10;
-  for (let tries = 0; l.pads.length < want && tries < 1500; tries++) {
+  // Lily pads in the open water, clear of the floating things and of each other.
+  const floaters = [l.note, ...l.spots];
+  const want = portrait ? 7 : 11;
+  for (let tries = 0; l.pads.length < want && tries < 2000; tries++) {
     const r = between(rand, 22, 40) * s;
     const x = between(rand, 0, w);
     const y = between(rand, 0, h);
-    const m = r + 16 * s;
-    const p = l.paper;
-    if (pondDist(l, x, y) > 0.8) continue;
-    if (x > p.x - m && x < p.x + p.w + m && y > p.y - m && y < p.y + p.h + m) continue;
-    if (spots.some((o) => Math.hypot(o.x - x, o.y - y) < r + l.objectSize * 0.62)) continue;
+    if (room(l, x, y) < r + 18 * s) continue;
+    if (floaters.some((o) => Math.hypot(o.x - x, o.y - y) < r + objectSize * 0.65)) continue;
     if (l.pads.some((o) => Math.hypot(o.x - x, o.y - y) < r + o.r + 14 * s)) continue;
     l.pads.push({ x, y, r, rot: rand() * Math.PI * 2, flower: false });
   }
@@ -145,17 +252,20 @@ const CANOPY: RGB[] = [
 ];
 const SHADOW: RGB = [24, 54, 58];
 
-// The bottom layer: paper, shore and water. Fish swim on top of it.
+// The bottom layer: paper, land and water. Fish swim on top of it.
 export function paintWater(ctx: CanvasRenderingContext2D, l: Layout) {
   const rand = seeded(11);
   const { w, h, s } = l;
   ctx.fillStyle = `rgb(${PAPER.join(",")})`;
   ctx.fillRect(0, 0, w, h);
 
-  // Shore: earth and grass washes around the pond.
-  for (let i = 0; i < 34; i++) {
-    const [x, y] = pondPoint(l, rand() * Math.PI * 2, between(rand, 0.98, 1.3));
-    const r = between(rand, 60, 150) * s;
+  // Land: earth and grass washes wherever there is no water.
+  for (let i = 0, n = 0; i < 800 && n < 80; i++) {
+    const x = between(rand, -0.05, 1.05) * w;
+    const y = between(rand, -0.05, 1.05) * h;
+    if (shoreDist(l, x, y) > 0) continue;
+    n++;
+    const r = between(rand, 60, 160) * s;
     wash(ctx, ellipse(x, y, r, r * between(rand, 0.6, 1), 10, rand() * 3), pick(rand, SHORE), rand, {
       layers: 10,
       alpha: 0.06,
@@ -164,30 +274,32 @@ export function paintWater(ctx: CanvasRenderingContext2D, l: Layout) {
     });
   }
 
-  // Water: pale and green at the shallow rim, deep blue in the middle.
-  const rim = Array.from({ length: 56 }, (_, i) => pondPoint(l, (i / 56) * Math.PI * 2));
-  wash(ctx, rim, [150, 186, 170], rand, { layers: 26, alpha: 0.06, spread: 0.08, edge: 0.9 });
+  // Water: pale at the rim, deeper the farther it is from the shore.
+  wash(ctx, l.shore, [150, 186, 170], rand, { layers: 26, alpha: 0.06, spread: 0.05, edge: 0.9 });
   const depths: [number, RGB, number][] = [
-    [0.86, [104, 156, 160], 0.05],
-    [0.66, [70, 124, 142], 0.05],
-    [0.42, [48, 96, 124], 0.045],
+    [70, [104, 156, 160], 0.04],
+    [140, [70, 124, 142], 0.04],
+    [220, [48, 96, 124], 0.035],
   ];
-  for (const [k, c, a] of depths) {
-    for (let j = 0; j < 2; j++) {
-      const ox = gauss(rand) * l.rx * 0.06;
-      const oy = gauss(rand) * l.ry * 0.06;
-      wash(ctx, ellipse(l.cx + ox, l.cy + oy, l.rx * k, l.ry * k, 16, gauss(rand) * 0.1), c, rand, {
-        layers: 16,
-        alpha: a,
-        spread: 0.12,
-        edge: 0.15,
-      });
+  for (const [min, c, a] of depths) {
+    for (let i = 0, n = 0; i < 600 && n < 7; i++) {
+      const x = rand() * w;
+      const y = rand() * h;
+      const d = shoreDist(l, x, y);
+      if (d < min * s) continue;
+      n++;
+      const r = Math.max(30 * s, d - min * s * 0.6);
+      wash(ctx, ellipse(x, y, r * 1.3, r, 14, gauss(rand) * 0.3), c, rand, { layers: 10, alpha: a, spread: 0.15, edge: 0.1 });
     }
   }
 
-  // Weeds and pebbles under the water near the rim.
-  for (let i = 0; i < 46; i++) {
-    const [x, y] = pondPoint(l, rand() * Math.PI * 2, between(rand, 0.8, 0.97));
+  // Weeds and pebbles under the water near the shore.
+  for (let i = 0, n = 0; i < 1500 && n < 60; i++) {
+    const x = rand() * w;
+    const y = rand() * h;
+    const d = shoreDist(l, x, y);
+    if (d < 6 * s || d > 55 * s) continue;
+    n++;
     const r = between(rand, 8, 28) * s;
     wash(ctx, ellipse(x, y, r, r * between(rand, 0.5, 0.9), 9, rand() * 3), pick(rand, UNDER), rand, {
       layers: 8,
@@ -198,11 +310,12 @@ export function paintWater(ctx: CanvasRenderingContext2D, l: Layout) {
   }
 
   // Sky on the water.
-  for (let i = 0; i < 7; i++) {
-    const x = l.cx + between(rand, -0.7, 0.7) * l.rx;
-    const y = l.cy + between(rand, -0.7, 0.7) * l.ry;
-    const len = between(rand, 60, 150) * s;
-    wash(ctx, ellipse(x, y, len, between(rand, 5, 13) * s, 12, -0.45 + gauss(rand) * 0.1), [236, 246, 242], rand, {
+  for (let i = 0, n = 0; i < 600 && n < 8; i++) {
+    const x = rand() * w;
+    const y = rand() * h;
+    if (shoreDist(l, x, y) < 90 * s) continue;
+    n++;
+    wash(ctx, ellipse(x, y, between(rand, 60, 150) * s, between(rand, 5, 13) * s, 12, -0.45 + gauss(rand) * 0.1), [236, 246, 242], rand, {
       layers: 10,
       alpha: 0.07,
       spread: 0.15,
@@ -216,33 +329,68 @@ export function paintWater(ctx: CanvasRenderingContext2D, l: Layout) {
 // The surface layer: rocks, plants, lily pads and an overhanging tree. It covers the fish.
 export function paintSurface(ctx: CanvasRenderingContext2D, l: Layout) {
   const rand = seeded(23);
-  const { s } = l;
+  const { s, w, h } = l;
+  const edge = l.shore.filter(([x, y]) => x > -30 && y > -30 && x < w + 30 && y < h + 30);
+  const onLand = (): Pt | null => {
+    for (let i = 0; i < 80; i++) {
+      const x = rand() * w;
+      const y = rand() * h;
+      if (shoreDist(l, x, y) === 0) return [x, y];
+    }
+    return null;
+  };
 
-  const clusters = l.portrait ? 6 : 9;
+  // Rocks in clusters along the shore, with reeds among some of them.
+  const clusters = l.portrait ? 7 : 11;
   for (let k = 0; k < clusters; k++) {
-    const a = (k / clusters) * Math.PI * 2 + between(rand, -0.25, 0.25);
-    const [bx, by] = pondPoint(l, a, 1.02);
+    const [bx, by] = edge[Math.floor(((k + rand() * 0.6) / clusters) * edge.length) % edge.length];
     const n = 2 + Math.floor(rand() * 3);
     for (let i = 0; i < n; i++) {
       rock(ctx, bx + gauss(rand) * 24 * s, by + gauss(rand) * 20 * s, between(rand, 14, 42) * s, rand);
     }
     if (rand() < 0.75) {
-      const [rx, ry] = pondPoint(l, a + between(rand, -0.12, 0.12), 1.04);
+      const [rx, ry] = pick(rand, edge);
       reeds(ctx, rx, ry, s, rand);
     }
   }
-  for (let k = 0; k < (l.portrait ? 3 : 5); k++) {
-    const [x, y] = pondPoint(l, rand() * Math.PI * 2, 1.07);
-    leafy(ctx, x, y, s, rand);
+
+  // The banks: bushes, wildflowers and grass.
+  for (let k = 0; k < (l.portrait ? 4 : 7); k++) {
+    const p = onLand();
+    if (p) leafy(ctx, p[0], p[1], s, rand);
   }
-  for (let k = 0; k < 44; k++) {
-    const [x, y] = pondPoint(l, rand() * Math.PI * 2, between(rand, 1, 1.16));
+  for (let k = 0; k < (l.portrait ? 7 : 14); k++) {
+    const p = onLand();
+    if (p) flowers(ctx, p[0], p[1], s, rand);
+  }
+  for (let k = 0; k < 70; k++) {
+    const p = onLand();
+    if (p) tuft(ctx, p[0], p[1], s, rand);
+  }
+  for (let k = 0; k < 30; k++) {
+    const [x, y] = pick(rand, edge);
     tuft(ctx, x, y, s, rand);
   }
+
   for (const p of l.pads) pad(ctx, p, s, rand);
   canopy(ctx, l, rand, [0, 0]);
-  canopy(ctx, l, rand, [l.w, l.h]);
-  paperTexture(ctx, l.w, l.h, rand, 0.18);
+  paperTexture(ctx, w, h, rand, 0.18);
+}
+
+function flowers(ctx: CanvasRenderingContext2D, x: number, y: number, s: number, rand: Rand) {
+  const c = pick(rand, [
+    [248, 244, 234],
+    [240, 204, 92],
+    [196, 160, 214],
+    [236, 150, 140],
+  ] as const);
+  const n = 5 + Math.floor(rand() * 6);
+  for (let i = 0; i < n; i++) {
+    const r = between(rand, 2.5, 5) * s;
+    const px = x + gauss(rand) * 16 * s;
+    const py = y + gauss(rand) * 12 * s;
+    wash(ctx, ellipse(px, py, r, r, 7), c, rand, { layers: 5, alpha: 0.3, spread: 0.2, edge: 0.5 });
+  }
 }
 
 function rock(ctx: CanvasRenderingContext2D, x: number, y: number, r: number, rand: Rand) {
@@ -374,8 +522,8 @@ function lotus(ctx: CanvasRenderingContext2D, x: number, y: number, r: number, r
 // A tree leaning in over one corner, with its shade on the water.
 function canopy(ctx: CanvasRenderingContext2D, l: Layout, rand: Rand, [kx, ky]: Pt) {
   const { s } = l;
-  const toward = Math.atan2(l.cy - ky, l.cx - kx);
-  const reach = (l.portrait ? 130 : 210) * s;
+  const toward = Math.atan2(l.h * 0.6 - ky, l.w * 0.6 - kx);
+  const reach = (l.portrait ? 150 : 260) * s;
   const blobs = Array.from({ length: 13 }, () => {
     const a = toward + gauss(rand) * 0.5;
     const d = between(rand, 0, reach);
@@ -409,13 +557,36 @@ function canopy(ctx: CanvasRenderingContext2D, l: Layout, rand: Rand, [kx, ky]: 
 }
 
 // The floating objects, each painted in an S x S box around its center.
-export function paintObject(ctx: CanvasRenderingContext2D, kind: PondObject, S: number) {
+export const NOTE_TILT = -0.12;
+export function paintObject(ctx: CanvasRenderingContext2D, kind: PondObject | "note", S: number) {
   const rand = seeded(kind.length * 97 + 5);
   ctx.save();
   ctx.translate(S / 2, S / 2);
   const shadow = (poly: Pt[]) => wash(ctx, shift(poly, S * 0.04, S * 0.05), SHADOW, rand, { layers: 8, alpha: 0.07, spread: 0.12, edge: 0 });
 
-  if (kind === "brush") {
+  if (kind === "note") {
+    // A small sheet of paper with a folded corner. The name is written on it in HTML.
+    ctx.rotate(NOTE_TILT);
+    const sheet: Pt[] = [
+      [-0.38 * S, -0.27 * S],
+      [0.38 * S, -0.27 * S],
+      [0.38 * S, 0.14 * S],
+      [0.25 * S, 0.27 * S],
+      [-0.38 * S, 0.27 * S],
+    ];
+    shadow(sheet);
+    wash(ctx, sheet, [250, 246, 236], rand, { layers: 12, alpha: 0.24, spread: 0.015, edge: 0.9 });
+    wash(ctx, [[0.38 * S, 0.14 * S], [0.25 * S, 0.27 * S], [0.26 * S, 0.15 * S]], [218, 210, 192], rand, {
+      layers: 8,
+      alpha: 0.22,
+      spread: 0.02,
+      edge: 0.6,
+    });
+    wash(ctx, ellipse(-0.25 * S, 0.17 * S, 0.1 * S, 0.07 * S, 10), [120, 170, 180], rand, { layers: 8, alpha: 0.05, spread: 0.3, edge: 0.6 });
+    for (const y of [0.09, 0.17]) {
+      brush(ctx, [[-0.28 * S, y * S], [0.18 * S, y * S]], 0.012 * S, [150, 140, 125], rand, { alpha: 0.3, layers: 1, start: 1 });
+    }
+  } else if (kind === "brush") {
     ctx.rotate(-0.6);
     // Paint bleeding into the water from the wet tip.
     wash(ctx, ellipse(S * 0.34, 0, S * 0.2, S * 0.14, 12), [214, 96, 120], rand, { layers: 14, alpha: 0.035, spread: 0.35, edge: 0.3 });

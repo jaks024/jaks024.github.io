@@ -3,17 +3,9 @@
 import { useEffect, useRef } from "react";
 import Image from "next/image";
 import { motion } from "motion/react";
-import type { Branch, Entry } from "@/content";
+import type { Branch } from "@/content";
+import { host, when } from "./format";
 import { deckle } from "./paint";
-
-const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
-const month = (d: string) => {
-  const [y, m] = d.split("-");
-  return `${MONTHS[Number(m) - 1]} ${y}`;
-};
-const when = (e: Entry) =>
-  e.when ?? (e.end ? `${month(e.date)} – ${e.end === "present" ? "now" : month(e.end)}` : month(e.date));
-const host = (href: string) => new URL(href).host;
 
 const EDGE = deckle(17, 3, 0.5);
 const TILT = [-3, 2, -1.5, 3, -2, 1.5, -2.5, 2.5, -1];

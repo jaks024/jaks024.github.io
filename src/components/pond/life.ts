@@ -1,4 +1,4 @@
-import { type Layout, pondDist } from "./scene";
+import { type Layout, room, roomGradient } from "./scene";
 import { type Pt, type RGB, type Rand, between, brush, ellipse, gauss, leaf, pick, seeded, shade, tracePath, wash } from "./paint";
 
 type Ctx = CanvasRenderingContext2D;
@@ -273,14 +273,14 @@ export class PondLife {
     const { s } = l;
     const rand = this.rand;
 
-    const count = l.portrait ? 5 : 8;
+    const count = l.portrait ? 6 : 9;
     for (let i = 0; i < count; i++) {
-      let x = l.cx;
-      let y = l.cy;
+      let x = l.w * 0.7;
+      let y = l.h * 0.5;
       for (let k = 0; k < 50; k++) {
         x = between(rand, 0, l.w);
         y = between(rand, 0, l.h);
-        if (pondDist(l, x, y) < 0.65) break;
+        if (room(l, x, y) > 90 * s) break;
       }
       const cruise = between(rand, 14, 36) * s;
       this.fish.push({
@@ -299,10 +299,12 @@ export class PondLife {
       });
     }
 
+    // Frogs start on the biggest pads, outside the info panel where they can be seen.
+    const hidden = (p: { x: number; y: number }) => p.x < l.panel.x + l.panel.w && p.y > l.panel.y;
     const seats = l.pads
       .map((p, i) => ({ p, i }))
       .filter(({ p }) => !p.flower)
-      .sort((a, b) => b.p.r - a.p.r)
+      .sort((a, b) => Number(hidden(a.p)) - Number(hidden(b.p)) || b.p.r - a.p.r)
       .slice(0, l.portrait ? 2 : 3);
     for (const { p, i } of seats) {
       this.frogs.push({
@@ -327,12 +329,12 @@ export class PondLife {
         spread: 0.08,
         edge: 0.8,
       });
-      let x = l.cx;
-      let y = l.cy;
+      let x = l.w * 0.7;
+      let y = l.h * 0.5;
       for (let k = 0; k < 50; k++) {
         x = between(rand, 0, l.w);
         y = between(rand, 0, l.h);
-        if (pondDist(l, x, y) < 0.75) break;
+        if (room(l, x, y) > 60 * s) break;
       }
       const a = rand() * Math.PI * 2;
       this.leaves.push({ c: art.c, size, x, y, a, spin: gauss(rand) * 0.15, vx: Math.cos(a) * 5 * s, vy: Math.sin(a) * 5 * s });
@@ -411,11 +413,12 @@ export class PondLife {
       f.wander = Math.max(-1.2, Math.min(1.2, f.wander * 0.995 + gauss(rand) * dt * 1.2));
       let dx = Math.cos(f.a + f.wander * 0.8);
       let dy = Math.sin(f.a + f.wander * 0.8);
-      const d = pondDist(l, f.x, f.y);
-      if (d > 0.72) {
-        const k = (d - 0.72) * 6;
-        dx += ((l.cx - f.x) / l.rx) * k;
-        dy += ((l.cy - f.y) / l.ry) * k;
+      const space = room(l, f.x, f.y);
+      if (space < 90 * s) {
+        const [gx, gy] = roomGradient(l, f.x, f.y);
+        const k = (1 - space / (90 * s)) * 4;
+        dx += gx * k;
+        dy += gy * k;
       }
       for (const o of this.fish) {
         if (o === f) continue;
@@ -454,10 +457,11 @@ export class PondLife {
       f.v += (target - f.v) * Math.min(1, dt * (fleeing ? 3 : 0.8));
       f.x += Math.cos(f.a) * f.v * dt;
       f.y += Math.sin(f.a) * f.v * dt;
-      const after = pondDist(l, f.x, f.y);
-      if (after > 0.96) {
-        f.x = l.cx + ((f.x - l.cx) * 0.96) / after;
-        f.y = l.cy + ((f.y - l.cy) * 0.96) / after;
+      const after = room(l, f.x, f.y);
+      if (after < 8 * s) {
+        const [gx, gy] = roomGradient(l, f.x, f.y);
+        f.x += gx * (8 * s - after);
+        f.y += gy * (8 * s - after);
       }
       f.phase += dt * (2.2 + f.v / (9 * s));
       f.flap += dt * (1.5 + f.v / (30 * s));
@@ -490,10 +494,11 @@ export class PondLife {
     }
 
     for (const lf of this.leaves) {
-      const d = pondDist(l, lf.x, lf.y);
-      if (d > 0.8) {
-        lf.vx += ((l.cx - lf.x) / l.rx) * dt * 8 * s;
-        lf.vy += ((l.cy - lf.y) / l.ry) * dt * 8 * s;
+      const space = room(l, lf.x, lf.y);
+      if (space < 50 * s) {
+        const [gx, gy] = roomGradient(l, lf.x, lf.y);
+        lf.vx += gx * dt * 10 * s;
+        lf.vy += gy * dt * 10 * s;
       }
       lf.vx += gauss(rand) * dt * 2 * s;
       lf.vy += gauss(rand) * dt * 2 * s;
