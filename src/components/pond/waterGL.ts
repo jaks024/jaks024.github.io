@@ -6,7 +6,7 @@ import { seeded } from "./paint";
 // textures and bends them with a height field: wind from a tiling noise texture, plus a
 // ripple simulation (the 2D wave equation on a coarse grid) that clicks, fish and frogs
 // disturb. Slopes facing the light are brightened, so the waves read as light on water.
-// On top it lays the lily pads (bobbing and riding the ripples), the rocks, and the
+// On top it lays the lily pads (drifting in the wind, still under ripples), the rocks, and the
 // plants. Plants swing back and forth from their roots: a bend field holds how far each
 // point is from the nearest root, so tips move and roots stay put.
 // Each theme is a "look": its own painted textures and colors. A new look is drawn over
@@ -86,7 +86,7 @@ void main() {
   // Lily pads bob back and forth downwind and ride the ripples.
   vec2 drift = texture2D(uNoise, p * 0.08 - uWind * uTime * 0.006).rg * 2.0 - 1.0;
   float bob = sin(uTime * 0.9 + drift.x * 4.0);
-  vec2 padOff = (uWind * (gust * 1.2 + bob * 2.2) + drift * 1.5) * uScale + rippleSlope * 6.0;
+  vec2 padOff = (uWind * (gust * 1.2 + bob * 2.2) + drift * 1.5) * uScale;
   vec4 pads = texture2D(uPads, uv - padOff / uSize);
   col = col * (1.0 - pads.a) + pads.rgb;
 
