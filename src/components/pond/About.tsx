@@ -38,7 +38,7 @@ export function About({ open, branch, onShow, onHide }: Props) {
             data-solid
             aria-label={title}
             aria-live="polite"
-            className="about-text pointer-events-auto absolute bottom-0 left-0 flex max-h-[42dvh] w-full flex-col px-6 pb-5 pt-3 text-[#eee8da] sm:max-h-[min(50dvh,420px)] sm:w-[380px] sm:px-9 sm:pb-8"
+            className="about-text pointer-events-auto absolute bottom-0 left-0 flex max-h-[42dvh] w-full flex-col px-6 pb-5 pt-3 text-[#eee8da] sm:max-h-[min(55dvh,460px)] sm:w-[400px] sm:px-9 sm:pb-8"
             initial={{ y: 16 }}
             animate={{ y: 0 }}
             exit={{ y: 16 }}

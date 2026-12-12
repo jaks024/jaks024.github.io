@@ -30,19 +30,19 @@ type Tree = {
 
 function treeFor(w: number, h: number): Tree {
   if (w < 640)
-    return { tx: w * 0.35, ty: h + 50, rx: w * 0.8, ry: h * 0.5, from: 0.15, to: 2.6, limbs: 6, depth: 6, s: 0.8, flecks: 45, text: { w, y: h * 0.58 } };
+    return { tx: w * 0.35, ty: h + 50, rx: w * 0.85, ry: h * 0.55, from: 0.15, to: 2.6, limbs: 6, depth: 6, s: 0.7, flecks: 55, text: { w, y: h * 0.58 } };
   return {
     tx: -40,
     ty: h + 40,
-    rx: Math.min(440, w * 0.36),
-    ry: Math.min(560, h * 0.66),
+    rx: Math.min(500, w * 0.4),
+    ry: Math.min(640, h * 0.74),
     from: 0.04,
     to: 1.52,
     limbs: 6,
     depth: 6,
-    s: 1,
-    flecks: 60,
-    text: { w: 380, y: h - Math.min(h * 0.5, 420) },
+    s: 0.85,
+    flecks: 75,
+    text: { w: 400, y: h - Math.min(h * 0.55, 460) },
   };
 }
 
@@ -127,7 +127,7 @@ function paintTree(ctx: CanvasRenderingContext2D, t: Tree, rand: Rand) {
 
   // The middle of the crown is thick with leaves from branches you cannot see apart.
   // Spread evenly over its area, so there is shade right down to the trunk.
-  const mass = Math.round(520 * ((t.rx * t.ry) / (820 * 1000)));
+  const mass = Math.round(400 * ((t.rx * t.ry) / (820 * 1000)));
   for (let i = 0; i < mass; i++) {
     const a = between(rand, t.from, t.to);
     const f = Math.sqrt(rand()) * 0.68;
@@ -156,8 +156,11 @@ function paintTree(ctx: CanvasRenderingContext2D, t: Tree, rand: Rand) {
   ctx.globalCompositeOperation = "source-over";
 }
 
+// Two copies of the shadow: a crisp one that keeps the leaves and branches readable, over
+// a widely blurred one that gives the shade its softness.
 export function TreeShade() {
   const canvas = useRef<HTMLCanvasElement>(null);
+  const soft = useRef<HTMLCanvasElement>(null);
 
   useEffect(() => {
     const paint = () => {
@@ -170,6 +173,10 @@ export function TreeShade() {
       const ctx = c.getContext("2d")!;
       ctx.setTransform(dpr, 0, 0, dpr, BLEED * dpr, BLEED * dpr);
       paintTree(ctx, treeFor(w, h), seeded(41));
+      const b = soft.current!;
+      b.width = c.width;
+      b.height = c.height;
+      b.getContext("2d")!.drawImage(c, 0, 0);
     };
     paint();
     let timer = 0;
@@ -185,11 +192,13 @@ export function TreeShade() {
   }, []);
 
   return (
-    <canvas
-      ref={canvas}
+    <div
       aria-hidden
-      className="tree-sway pointer-events-none absolute opacity-[0.66] blur-[8px]"
-      style={{ inset: -BLEED, width: `calc(100% + ${BLEED * 2}px)`, height: `calc(100% + ${BLEED * 2}px)`, transformOrigin: `${BLEED}px calc(100% - ${BLEED}px)` }}
-    />
+      className="tree-sway pointer-events-none absolute"
+      style={{ inset: -BLEED, transformOrigin: `${BLEED}px calc(100% - ${BLEED}px)` }}
+    >
+      <canvas ref={soft} className="absolute inset-0 size-full opacity-[0.34] blur-[14px]" />
+      <canvas ref={canvas} className="absolute inset-0 size-full opacity-[0.46] blur-[2.5px]" />
+    </div>
   );
 }
