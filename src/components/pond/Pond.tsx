@@ -8,6 +8,7 @@ import { About } from "./About";
 import { PondLife } from "./life";
 import { NOTE_TILT, makeLayout, paintObject, paintSurface, paintWater } from "./scene";
 import { Sheet } from "./Sheet";
+import { WaterSurface } from "./waterGL";
 
 // The screen size the pond is painted for. Small height changes (a phone's address bar
 // showing and hiding) are ignored, so the painting is not redone while scrolling chrome.
@@ -50,6 +51,7 @@ export function Pond() {
   const under = useRef<HTMLCanvasElement>(null);
   const surface = useRef<HTMLCanvasElement>(null);
   const top = useRef<HTMLCanvasElement>(null);
+  const glass = useRef<HTMLCanvasElement>(null);
   const life = useRef<PondLife | null>(null);
   const opener = useRef<HTMLElement | null>(null);
   const [open, setOpen] = useState<string | null>(null);
@@ -72,10 +74,30 @@ export function Pond() {
     const still = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
     const pond = new PondLife(layout, prep(under.current!), prep(top.current!), dpr, still);
     life.current = pond;
+
+    // The WebGL water shows the painting and the fish through moving water. The 2D
+    // canvases stay as its sources, and come back if WebGL is missing or lost.
+    const gl = glass.current!;
+    const flat = (on: boolean) => {
+      water.current!.style.visibility = on ? "" : "hidden";
+      under.current!.style.visibility = on ? "" : "hidden";
+      gl.style.display = on ? "none" : "";
+    };
+    const surfaceGL = still ? null : WaterSurface.create(gl, layout, water.current!, under.current!, dpr);
+    flat(!surfaceGL);
+    pond.attach(surfaceGL);
+    const onLost = () => {
+      pond.attach(null);
+      flat(true);
+    };
+    gl.addEventListener("webglcontextlost", onLost);
+
     pond.start();
     box.current!.dataset.ready = "true";
     return () => {
       pond.stop();
+      gl.removeEventListener("webglcontextlost", onLost);
+      surfaceGL?.dispose();
       life.current = null;
     };
   }, [layout]);
@@ -112,6 +134,7 @@ export function Pond() {
       >
         <canvas ref={water} aria-hidden className={CANVAS} />
         <canvas ref={under} aria-hidden className={CANVAS} />
+        <canvas ref={glass} aria-hidden className={CANVAS} style={{ display: "none" }} />
         <canvas ref={surface} aria-hidden className={CANVAS} />
         <canvas ref={top} aria-hidden className={CANVAS} />
 

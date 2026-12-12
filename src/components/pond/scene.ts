@@ -424,7 +424,8 @@ function reeds(ctx: CanvasRenderingContext2D, x: number, y: number, s: number, r
   const n = 7 + Math.floor(rand() * 8);
   const lean = rand() * Math.PI * 2;
   for (let i = 0; i < n; i++) {
-    const a = lean + gauss(rand) * 0.6;
+    // Reeds splay out all around their clump, leaning a little one way.
+    const a = lean + gauss(rand) * 1.2;
     const len = between(rand, 40, 95) * s;
     const end: Pt = [x + Math.cos(a) * len, y + Math.sin(a) * len];
     const b = a + gauss(rand) * 0.3;
@@ -461,13 +462,19 @@ function leafy(ctx: CanvasRenderingContext2D, x: number, y: number, s: number, r
   }
 }
 
+// Seen from above, a tuft of grass is a small starburst of blades around its root.
 function tuft(ctx: CanvasRenderingContext2D, x: number, y: number, s: number, rand: Rand) {
-  const n = 4 + Math.floor(rand() * 4);
+  const n = 7 + Math.floor(rand() * 6);
+  const turn = rand() * Math.PI * 2;
+  const c = pick(rand, REED);
+  wash(ctx, ellipse(x, y, 3.5 * s, 3.5 * s, 7), shade(c, 0.7), rand, { layers: 4, alpha: 0.25, spread: 0.2, edge: 0 });
   for (let i = 0; i < n; i++) {
-    const a = -Math.PI / 2 + gauss(rand) * 0.9;
-    const len = between(rand, 10, 24) * s;
-    brush(ctx, [[x, y], [x + Math.cos(a) * len, y + Math.sin(a) * len]], 1.8 * s, pick(rand, REED), rand, {
-      alpha: 0.4,
+    const a = turn + (i / n) * Math.PI * 2 + gauss(rand) * 0.25;
+    const len = between(rand, 7, 17) * s;
+    const b = a + gauss(rand) * 0.35;
+    const mid: Pt = [x + Math.cos(b) * len * 0.55, y + Math.sin(b) * len * 0.55];
+    brush(ctx, quad([x, y], mid, [x + Math.cos(a) * len, y + Math.sin(a) * len], 6), 1.8 * s, shade(c, between(rand, 0.9, 1.15)), rand, {
+      alpha: 0.45,
       layers: 1,
       start: 1,
     });

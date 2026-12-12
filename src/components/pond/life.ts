@@ -1,5 +1,6 @@
 import { type Layout, room, roomGradient } from "./scene";
 import { type Pt, type RGB, type Rand, between, brush, ellipse, gauss, leaf, pick, seeded, shade, tracePath, wash } from "./paint";
+import type { WaterSurface } from "./waterGL";
 
 type Ctx = CanvasRenderingContext2D;
 
@@ -262,6 +263,7 @@ export class PondLife {
   private time = 0;
   private nextKiss = 2;
   private rand: Rand = seeded(Math.floor(Math.random() * 1e9));
+  private water: WaterSurface | null = null;
 
   constructor(
     private l: Layout,
@@ -352,6 +354,7 @@ export class PondLife {
       this.last = now;
       this.update(dt);
       this.draw();
+      this.water?.frame(dt, this.time);
       this.raf = requestAnimationFrame(loop);
     };
     this.raf = requestAnimationFrame(loop);
@@ -361,8 +364,15 @@ export class PondLife {
     cancelAnimationFrame(this.raf);
   }
 
+  // The WebGL water, when there is one. It shows ripples itself, so the painted rings stop.
+  attach(water: WaterSurface | null) {
+    this.water = water;
+  }
+
   ripple(x: number, y: number, size: number) {
     if (this.still) return;
+    const { s } = this.l;
+    this.water?.disturb(x, y, Math.max(12 * s, size * 0.3), Math.min(2.4, 0.6 + size / (60 * s)));
     this.ripples.push({ x, y, size, t: this.time, life: 1.4 + size / (160 * this.l.s) });
     if (this.ripples.length > 30) this.ripples.shift();
   }
@@ -462,6 +472,13 @@ export class PondLife {
         const [gx, gy] = roomGradient(l, f.x, f.y);
         f.x += gx * (8 * s - after);
         f.y += gy * (8 * s - after);
+      }
+      // A wake: the head pushes the water aside, more for fast fish near the surface.
+      const pace = Math.min(1, f.v / (60 * s));
+      if (this.water && pace > 0.1) {
+        const reach = f.art.L * 0.35;
+        const strength = pace * (0.3 + 0.7 * f.depth) * dt * 3;
+        this.water.disturb(f.x + Math.cos(f.a) * reach, f.y + Math.sin(f.a) * reach, f.art.L * 0.2, strength);
       }
       f.phase += dt * (2.2 + f.v / (9 * s));
       f.flap += dt * (1.5 + f.v / (30 * s));
@@ -621,7 +638,7 @@ export class PondLife {
     u.clearRect(0, 0, w, h);
     for (const f of this.fish) this.drawFish(u, f, true);
     for (const f of this.fish) this.drawFish(u, f, false);
-    for (const r of this.ripples) {
+    for (const r of this.water ? [] : this.ripples) {
       const age = (this.time - r.t) / r.life;
       const rad = r.size * (0.15 + age);
       const a = (1 - age) ** 1.6 * 0.55;
