@@ -159,8 +159,8 @@ export const branches: Branch[] = [
     note: "refern labs is what I have worked on in my spare time since 2023. These are its products.",
     noteLink: { text: "refern labs", href: "https://refern.app/labs" },
     entries: [
-      { date: "2023-02", end: "present", title: "refern web", href: "https://refern.app" },
-      { date: "2025-09", end: "present", title: "refern desktop", href: "https://refern.app" },
+      { date: "2023-02", end: "2025-09", title: "refern web", href: "https://refern.app/origin" },
+      { date: "2026-01", end: "present", title: "refern desktop", href: "https://refern.app" },
       { date: "2026-10", end: "present", title: "refdrop", href: "https://refdrop.to" },
     ],
   },
