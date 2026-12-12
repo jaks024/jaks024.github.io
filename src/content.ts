@@ -38,7 +38,8 @@ export type Branch = {
   theme: PondTheme;
   title: string;
   summary: string;
-  stats?: string[];
+  note?: string; // a short line shown above the entries
+  noteLink?: { text: string; href: string }; // turns this part of the note into a link
   images?: string[]; // shown as small prints in the panel
   entries: Entry[];
 };
@@ -153,39 +154,14 @@ export const branches: Branch[] = [
     id: "refern",
     theme: "day",
     object: "bottle",
-    title: "refern & refdrop",
+    title: "works",
     summary: "Tools for artists. refern organizes references. refdrop takes in commission requests.",
-    stats: ["23K+ users on v1", "400+ paying customers", "10 languages"],
+    note: "refern labs is what I have worked on in my spare time since 2023. These are its products.",
+    noteLink: { text: "refern labs", href: "https://refern.app/labs" },
     entries: [
-      {
-        date: "2023-02",
-        end: "2025-09",
-        title: "refern web (v1)",
-        detail:
-          "A web app for saving and organizing art references. Grew to 23K+ users and 300+ paying customers, with visual similarity search over 200K+ images.",
-        href: "https://refern.app",
-      },
-      {
-        date: "2025-09",
-        title: "Started the refern desktop app",
-        detail: "Rebuilt refern as a fast, local-first desktop app in Tauri, Rust and SQLite.",
-      },
-      {
-        date: "2026-01",
-        end: "present",
-        title: "Founded Refern Labs",
-        detail:
-          "Desktop, web, clipper and cloud sharing. 400+ paying customers in 10 languages, 55+ releases.",
-        href: "https://refern.app",
-      },
-      {
-        date: "2026-10",
-        end: "present",
-        title: "Launched refdrop",
-        detail:
-          "Commission intake for artists: clients drop references through a link, no account needed.",
-        href: "https://refdrop.to",
-      },
+      { date: "2023-02", end: "present", title: "refern web", href: "https://refern.app" },
+      { date: "2025-09", end: "present", title: "refern desktop", href: "https://refern.app" },
+      { date: "2026-10", end: "present", title: "refdrop", href: "https://refdrop.to" },
     ],
   },
   {

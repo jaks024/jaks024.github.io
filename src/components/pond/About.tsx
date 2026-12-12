@@ -59,7 +59,7 @@ export function About({ open, branch, onShow, onHide }: Props) {
                     hide
                   </button>
                 </div>
-                <div className="about-scroll mt-3 overflow-y-auto pb-2 pr-3 text-sm leading-relaxed">
+                <div className="about-scroll mt-2 overflow-y-auto pb-2 pr-3 text-sm leading-snug">
                   {branch ? <Part branch={branch} /> : <Intro />}
                 </div>
               </motion.div>
@@ -96,12 +96,7 @@ const LINK = "underline decoration-[#eee8da]/40 underline-offset-4 transition-co
 function Intro() {
   return (
     <>
-      <ul className="list-disc space-y-1 pl-5 marker:text-[#c4bcab]">
-        {profile.roles.map((role) => (
-          <li key={role}>{role}</li>
-        ))}
-      </ul>
-      <nav className="mt-4 flex flex-wrap gap-x-4 gap-y-1">
+      <nav className="flex flex-wrap gap-x-4 gap-y-1">
         {links.map((link) => (
           <a
             key={link.href}
@@ -114,7 +109,7 @@ function Intro() {
           </a>
         ))}
       </nav>
-      <p className="mt-5 text-xs text-[#c4bcab]">Click the things floating in the pond to see more.</p>
+      <p className="mt-4 text-xs text-[#c4bcab]">Click the things floating in the pond to see more.</p>
     </>
   );
 }
@@ -139,7 +134,8 @@ function Part({ branch }: { branch: Branch }) {
           ))}
         </ul>
       )}
-      <ul className="list-disc space-y-2 pl-5 marker:text-[#c4bcab]">
+      {branch.note && <Note branch={branch} />}
+      <ul className="space-y-1.5 leading-snug">
         {[...branch.entries].reverse().map((e) => (
           <li key={(e.date ?? "") + e.title}>
             {e.href ? (
@@ -156,5 +152,26 @@ function Part({ branch }: { branch: Branch }) {
         ))}
       </ul>
     </>
+  );
+}
+
+// The part's note, with its link text (if any) turned into a link.
+function Note({ branch }: { branch: Branch }) {
+  const { note = "", noteLink } = branch;
+  const at = noteLink ? note.indexOf(noteLink.text) : -1;
+  return (
+    <p className="mb-3">
+      {at < 0 ? (
+        note
+      ) : (
+        <>
+          {note.slice(0, at)}
+          <a href={noteLink!.href} target="_blank" rel="noreferrer" className={LINK}>
+            {noteLink!.text}
+          </a>
+          {note.slice(at + noteLink!.text.length)}
+        </>
+      )}
+    </p>
   );
 }
