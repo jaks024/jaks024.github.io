@@ -14,9 +14,25 @@ const hand = Caveat({
   preload: false, // two words on a note: not worth delaying the page for
 });
 
+// Link previews show the pond and the name, with no description under it. There is no
+// page description either: previews fall back to it when Open Graph has none.
+const preview = { url: "/og.jpg", width: 1200, height: 630, alt: "jackson ye: a watercolor pond seen from above" };
+
 export const metadata: Metadata = {
+  metadataBase: new URL("https://jacksony.me"),
   title: "jackson ye",
-  description: "Jackson Ye: software engineer, founder of refern, and artist.",
+  openGraph: {
+    type: "website",
+    url: "/",
+    siteName: "jackson ye",
+    title: "jackson ye",
+    images: [preview],
+  },
+  twitter: {
+    card: "summary_large_image",
+    title: "jackson ye",
+    images: [preview],
+  },
 };
 
 export default function RootLayout({ children }: LayoutProps<"/">) {
