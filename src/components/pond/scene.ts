@@ -327,11 +327,15 @@ export function paintWater(ctx: CanvasRenderingContext2D, l: Layout) {
 }
 
 // The surface layer: rocks, plants, lily pads and an overhanging tree. It covers the fish.
-// What sits on the water and the banks, on three layers that move differently in the
-// wind: lily pads drift, rocks hold still, plants sway.
-export type SurfaceLayers = { pads: CanvasRenderingContext2D; rocks: CanvasRenderingContext2D; plants: CanvasRenderingContext2D };
+// What sits on the water and the banks, on layers that move differently in the wind:
+// lily pads drift, rocks hold still, tall plants and grass sway from their roots.
+export type SurfaceLayers = Record<"pads" | "rocks" | "plants" | "grass", CanvasRenderingContext2D>;
 
-export function paintSurface({ pads, rocks, plants }: SurfaceLayers, l: Layout) {
+// Where each plant is rooted. A weight below 1 makes a plant stiffer (the tree).
+export type Roots = { tall: [number, number, number][]; short: [number, number][] };
+
+export function paintSurface({ pads, rocks, plants, grass }: SurfaceLayers, l: Layout): Roots {
+  const roots: Roots = { tall: [], short: [] };
   const rand = seeded(23);
   const { s, w, h } = l;
   const edge = l.shore.filter(([x, y]) => x > -30 && y > -30 && x < w + 30 && y < h + 30);
@@ -355,30 +359,43 @@ export function paintSurface({ pads, rocks, plants }: SurfaceLayers, l: Layout) 
     if (rand() < 0.75) {
       const [rx, ry] = pick(rand, edge);
       reeds(plants, rx, ry, s, rand);
+      roots.tall.push([rx, ry, 1]);
     }
   }
 
   // The banks: bushes, wildflowers and grass.
   for (let k = 0; k < (l.portrait ? 4 : 7); k++) {
     const p = onLand();
-    if (p) leafy(plants, p[0], p[1], s, rand);
+    if (p) {
+      leafy(plants, p[0], p[1], s, rand);
+      roots.tall.push([p[0], p[1], 0.8]);
+    }
   }
   for (let k = 0; k < (l.portrait ? 7 : 14); k++) {
     const p = onLand();
-    if (p) flowers(plants, p[0], p[1], s, rand);
+    if (p) {
+      flowers(grass, p[0], p[1], s, rand);
+      roots.short.push(p);
+    }
   }
   for (let k = 0; k < 70; k++) {
     const p = onLand();
-    if (p) tuft(plants, p[0], p[1], s, rand);
+    if (p) {
+      tuft(grass, p[0], p[1], s, rand);
+      roots.short.push(p);
+    }
   }
   for (let k = 0; k < 30; k++) {
     const [x, y] = pick(rand, edge);
-    tuft(plants, x, y, s, rand);
+    tuft(grass, x, y, s, rand);
+    roots.short.push([x, y]);
   }
 
   for (const p of l.pads) pad(pads, p, s, rand);
   canopy(plants, l, rand, [0, 0]);
+  roots.tall.push([0, 0, 0.35]);
   paperTexture(rocks, w, h, rand, 0.18);
+  return roots;
 }
 
 function flowers(ctx: CanvasRenderingContext2D, x: number, y: number, s: number, rand: Rand) {

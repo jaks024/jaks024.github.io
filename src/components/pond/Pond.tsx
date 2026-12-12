@@ -52,6 +52,7 @@ export function Pond() {
   const pads = useRef<HTMLCanvasElement>(null);
   const rocks = useRef<HTMLCanvasElement>(null);
   const plants = useRef<HTMLCanvasElement>(null);
+  const grass = useRef<HTMLCanvasElement>(null);
   const top = useRef<HTMLCanvasElement>(null);
   const glass = useRef<HTMLCanvasElement>(null);
   const life = useRef<PondLife | null>(null);
@@ -72,7 +73,10 @@ export function Pond() {
       return ctx;
     };
     paintWater(prep(water.current!), layout);
-    paintSurface({ pads: prep(pads.current!), rocks: prep(rocks.current!), plants: prep(plants.current!) }, layout);
+    const roots = paintSurface(
+      { pads: prep(pads.current!), rocks: prep(rocks.current!), plants: prep(plants.current!), grass: prep(grass.current!) },
+      layout,
+    );
     const still = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
     const pond = new PondLife(layout, prep(under.current!), prep(top.current!), dpr, still);
     life.current = pond;
@@ -87,12 +91,13 @@ export function Pond() {
       pads: pads.current!,
       rocks: rocks.current!,
       plants: plants.current!,
+      grass: grass.current!,
     };
     const flat = (on: boolean) => {
       for (const c of Object.values(sources)) c.style.visibility = on ? "" : "hidden";
       gl.style.display = on ? "none" : "";
     };
-    const surfaceGL = still ? null : WaterSurface.create(gl, layout, sources, dpr);
+    const surfaceGL = still ? null : WaterSurface.create(gl, layout, sources, roots, dpr);
     flat(!surfaceGL);
     pond.attach(surfaceGL);
     const onLost = () => {
@@ -145,6 +150,7 @@ export function Pond() {
         <canvas ref={under} aria-hidden className={CANVAS} />
         <canvas ref={pads} aria-hidden className={CANVAS} />
         <canvas ref={rocks} aria-hidden className={CANVAS} />
+        <canvas ref={grass} aria-hidden className={CANVAS} />
         <canvas ref={plants} aria-hidden className={CANVAS} />
         <canvas ref={glass} aria-hidden className={CANVAS} style={{ display: "none" }} />
         <canvas ref={top} aria-hidden className={CANVAS} />

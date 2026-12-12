@@ -1,12 +1,13 @@
-import { type Layout, shoreDist } from "./scene";
+import { type Layout, type Roots, shoreDist } from "./scene";
 import { seeded } from "./paint";
 
 // The water surface, drawn with WebGL. It takes the painted pond and the fish layer as
 // textures and bends them with a height field: wind from a tiling noise texture, plus a
 // ripple simulation (the 2D wave equation on a coarse grid) that clicks, fish and frogs
 // disturb. Slopes facing the light are brightened, so the waves read as light on water.
-// On top it lays the lily pads (drifting and riding the ripples), the rocks, and the
-// plants (bending in the same wind).
+// On top it lays the lily pads (bobbing and riding the ripples), the rocks, and the
+// plants. Plants swing back and forth from their roots: a bend field holds how far each
+// point is from the nearest root, so tips move and roots stay put.
 
 const VERT = `
 attribute vec2 aPos;
@@ -26,10 +27,11 @@ uniform sampler2D uWater;
 uniform sampler2D uLife;
 uniform sampler2D uRipple;
 uniform sampler2D uNoise;
-uniform sampler2D uMask;
+uniform sampler2D uField;
 uniform sampler2D uPads;
 uniform sampler2D uRocks;
 uniform sampler2D uPlants;
+uniform sampler2D uGrass;
 uniform vec2 uSize;
 uniform float uScale;
 uniform vec2 uTexel;
@@ -40,7 +42,9 @@ varying vec2 vUv;
 
 void main() {
   vec2 uv = vUv;
-  float mask = texture2D(uMask, uv).r;
+  // R: tall plant bend, G: grass bend, B: water mask (0 on land).
+  vec4 field = texture2D(uField, uv);
+  float mask = field.b;
 
   // Ripples: the slope of the simulated height field.
   float l = texture2D(uRipple, uv - vec2(uTexel.x, 0.0)).r;
@@ -71,23 +75,35 @@ void main() {
   float lit = dot(g, vec2(-0.6, -0.8));
   col += vec3(0.95, 1.0, 1.0) * (lit * 0.09 + smoothstep(0.2, 0.6, lit) * 0.14) * mask;
 
-  // Lily pads drift a little downwind and ride the ripples.
+  // Lily pads bob back and forth downwind and ride the ripples.
   vec2 drift = texture2D(uNoise, p * 0.08 - uWind * uTime * 0.006).rg * 2.0 - 1.0;
-  vec2 padOff = (drift * 2.5 + uWind * gust * 1.5) * uScale + rippleSlope * 6.0;
+  float bob = sin(uTime * 0.9 + drift.x * 4.0);
+  vec2 padOff = (uWind * (gust * 1.2 + bob * 2.2) + drift * 1.5) * uScale + rippleSlope * 6.0;
   vec4 pads = texture2D(uPads, uv - padOff / uSize);
   col = col * (1.0 - pads.a) + pads.rgb;
 
   vec4 rocks = texture2D(uRocks, uv);
   col = col * (1.0 - rocks.a) + rocks.rgb;
 
-  // Plants bend downwind as gusts pass over, and their leaves flutter.
-  vec2 q = uv * uSize / 200.0;
-  float landGust = smoothstep(0.3, 0.85, texture2D(uNoise, q * 0.18 - uWind * uTime * 0.035).b);
-  vec2 bend = texture2D(uNoise, q * 0.45 - uWind * uTime * 0.09).rg * 2.0 - 1.0;
-  vec2 flutter = texture2D(uNoise, q * 2.5 + vec2(uTime * 0.31, -uTime * 0.23)).rg * 2.0 - 1.0;
-  vec2 sway = (uWind * (0.4 + 2.2 * landGust) * (0.6 + 0.4 * bend.x) + bend * (0.6 + landGust)) * uScale
-    + flutter * 0.7 * uScale;
-  vec4 plants = texture2D(uPlants, uv - sway / uSize);
+  // Plants swing back and forth downwind from their roots. Gusts roll across as waves,
+  // so neighbouring plants swing a little out of step; grass swings faster and shorter.
+  vec2 px = uv * uSize;
+  vec2 q = px / 200.0;
+  float landGust = smoothstep(0.25, 0.85, texture2D(uNoise, q * 0.18 - uWind * uTime * 0.035).b);
+  vec2 jitter = texture2D(uNoise, q * 0.6 + vec2(0.31, 0.17)).rg * 2.0 - 1.0;
+  float wave = dot(px, uWind) / (260.0 * uScale) * 6.2831;
+  vec2 side = vec2(-uWind.y, uWind.x);
+
+  float swingT = sin(uTime * 1.7 - wave + jitter.x * 1.2);
+  vec2 bendT = uWind * (0.35 + 0.5 * landGust + (0.45 + 0.6 * landGust) * swingT)
+    + side * 0.25 * sin(uTime * 1.1 + jitter.y * 3.0);
+  vec4 plants = texture2D(uPlants, uv - bendT * field.r * 17.0 * uScale / uSize);
+
+  float swingS = sin(uTime * 3.3 - wave * 1.4 + jitter.y * 2.0);
+  vec2 bendS = uWind * (0.3 + 0.4 * landGust + (0.55 + 0.5 * landGust) * swingS) + side * 0.2 * jitter.x;
+  vec4 grass = texture2D(uGrass, uv - bendS * field.g * 6.5 * uScale / uSize);
+
+  col = col * (1.0 - grass.a) + grass.rgb;
   col = col * (1.0 - plants.a) + plants.rgb;
 
   gl_FragColor = vec4(col, 1.0);
@@ -150,7 +166,25 @@ function noiseTexture(size: number) {
 }
 
 // The 2D canvases the water is drawn from.
-export type Layers = Record<"painting" | "life" | "pads" | "rocks" | "plants", HTMLCanvasElement>;
+export type Layers = Record<"painting" | "life" | "pads" | "rocks" | "plants" | "grass", HTMLCanvasElement>;
+
+const TALL_REACH = 100; // px (at scale 1) from a root where a tall plant bends fully
+const SHORT_REACH = 18;
+
+// How far each grid cell is from the nearest root, scaled so 1 is a full bend.
+function bendField(W: number, H: number, cw: number, ch: number, roots: [number, number, number][], reach: number) {
+  const out = new Float32Array(W * H).fill(1);
+  for (const [x, y, weight] of roots) {
+    const r = reach / weight;
+    for (let j = Math.max(0, Math.floor((y - r) / ch)); j < Math.min(H, Math.ceil((y + r) / ch)); j++) {
+      for (let i = Math.max(0, Math.floor((x - r) / cw)); i < Math.min(W, Math.ceil((x + r) / cw)); i++) {
+        const d = (Math.hypot((i + 0.5) * cw - x, (j + 0.5) * ch - y) * weight) / reach;
+        if (d < out[j * W + i]) out[j * W + i] = d;
+      }
+    }
+  }
+  return out;
+}
 
 export class WaterSurface {
   private life: HTMLCanvasElement;
@@ -171,14 +205,14 @@ export class WaterSurface {
   private uWind: WebGLUniformLocation | null;
 
   // Returns null where WebGL is missing or too small for the painting.
-  static create(canvas: HTMLCanvasElement, l: Layout, layers: Layers, dpr: number) {
+  static create(canvas: HTMLCanvasElement, l: Layout, layers: Layers, roots: Roots, dpr: number) {
     try {
       const gl = canvas.getContext("webgl", { alpha: false, antialias: false, premultipliedAlpha: false });
       if (!gl) return null;
       const max = gl.getParameter(gl.MAX_TEXTURE_SIZE) as number;
       if (layers.painting.width > max || layers.painting.height > max) return null;
-      if ((gl.getParameter(gl.MAX_TEXTURE_IMAGE_UNITS) as number) < 8) return null;
-      return new WaterSurface(gl, canvas, l, layers, dpr);
+      if ((gl.getParameter(gl.MAX_TEXTURE_IMAGE_UNITS) as number) < 9) return null;
+      return new WaterSurface(gl, canvas, l, layers, roots, dpr);
     } catch {
       return null;
     }
@@ -188,7 +222,8 @@ export class WaterSurface {
     private gl: WebGLRenderingContext,
     canvas: HTMLCanvasElement,
     l: Layout,
-    { painting, life, pads, rocks, plants }: Layers,
+    { painting, life, pads, rocks, plants, grass }: Layers,
+    roots: Roots,
     dpr: number,
   ) {
     this.life = life;
@@ -228,16 +263,22 @@ export class WaterSurface {
     this.cur = new Float32Array(this.W * this.H);
     this.prev = new Float32Array(this.W * this.H);
     this.bytes = new Uint8Array(this.W * this.H).fill(128);
-    // Land cells hold still. The mask is 0 on land, rising to 1 a little way into the water.
+    // Land cells hold still. The field packs the two bend fields and the water mask,
+    // which is 0 on land and rises to 1 a little way into the water.
     this.land = new Uint8Array(this.W * this.H);
-    const mask = new Uint8Array(this.W * this.H);
+    const tall = bendField(this.W, this.H, this.cw, this.ch, roots.tall, TALL_REACH * l.s);
+    const short = bendField(this.W, this.H, this.cw, this.ch, roots.short.map(([x, y]) => [x, y, 1]), SHORT_REACH * l.s);
+    const field = new Uint8Array(this.W * this.H * 4);
     for (let j = 0; j < this.H; j++) {
       for (let i = 0; i < this.W; i++) {
         const k = j * this.W + i;
         const d = shoreDist(l, (i + 0.5) * this.cw, (j + 0.5) * this.ch);
         const edge = i === 0 || j === 0 || i === this.W - 1 || j === this.H - 1;
         this.land[k] = edge || d === 0 ? 1 : 0;
-        mask[k] = Math.round(Math.min(1, d / (16 * l.s)) * 255);
+        field[k * 4] = Math.round(tall[k] * 255);
+        field[k * 4 + 1] = Math.round(short[k] * 255);
+        field[k * 4 + 2] = Math.round(Math.min(1, d / (16 * l.s)) * 255);
+        field[k * 4 + 3] = 255;
       }
     }
 
@@ -266,13 +307,14 @@ export class WaterSurface {
     still(5, "uPads", pads);
     still(6, "uRocks", rocks);
     still(7, "uPlants", plants);
+    still(8, "uGrass", grass);
     texture(1, "uLife");
     texture(2, "uRipple");
     gl.texImage2D(gl.TEXTURE_2D, 0, gl.LUMINANCE, this.W, this.H, 0, gl.LUMINANCE, gl.UNSIGNED_BYTE, this.bytes);
     texture(3, "uNoise", true);
     gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, 128, 128, 0, gl.RGBA, gl.UNSIGNED_BYTE, noiseTexture(128));
-    texture(4, "uMask");
-    gl.texImage2D(gl.TEXTURE_2D, 0, gl.LUMINANCE, this.W, this.H, 0, gl.LUMINANCE, gl.UNSIGNED_BYTE, mask);
+    texture(4, "uField");
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, this.W, this.H, 0, gl.RGBA, gl.UNSIGNED_BYTE, field);
 
     gl.uniform2f(gl.getUniformLocation(program, "uSize"), l.w, l.h);
     gl.uniform1f(gl.getUniformLocation(program, "uScale"), l.s);
