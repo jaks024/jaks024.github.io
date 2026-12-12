@@ -100,7 +100,9 @@ void main() {
     g += (n1 * 0.55 + n2 * 0.45) * 0.4 * gust;
     g *= mask;
 
-    vec2 off = g * 9.0 / uSize;
+    // Ripples bend the painting under them, but not close to the shore: there the bend
+    // would pull the painted edge away from the moving waterline drawn over it.
+    vec2 off = g * 9.0 * smoothstep(0.52, 0.78, field.a) / uSize;
     vec4 paint = texture2D(uWater, uv + off);
     vec3 water = paint.rgb + uPaper * (1.0 - paint.a);
     vec4 life = texture2D(uLife, uv + off * 1.5);
