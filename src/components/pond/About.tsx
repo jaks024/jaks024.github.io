@@ -11,17 +11,20 @@ type Props = { open: boolean; branch: Branch | null; onShow: () => void; onHide:
 
 const FADE = { duration: 0.35, ease: EASE_OUT };
 const SWAP = { duration: 0.22, ease: EASE_OUT };
-const CLEAR = { w: 460, h: 520 }; // roughly where the panel's text sits, kept free of sun spots
 // A quiet text button, like the links: no box, just lighter on hover.
 const QUIET = "cursor-pointer text-xs text-[#a9a190] underline decoration-[#a9a190]/30 underline-offset-4 transition-colors hover:text-[#eee8da] hover:decoration-[#eee8da]/60";
 
 // The panel in the bottom-left corner, in the shadow of a tree. It shows the intro, or the
-// part of my life whose object was clicked in the pond. "hide" folds it into a small
-// shadow in the corner that brings it back.
+// part of my life whose object was clicked in the pond. The shadow always stays; "hide"
+// folds the text down to its title, with "show" to bring it back.
 export function About({ open, branch, onShow, onHide }: Props) {
   const title = branch ? branch.title : profile.name;
   return (
-    <AnimatePresence initial={false}>
+    <>
+      <div className="pointer-events-none absolute inset-0 z-10">
+        <TreeShade />
+      </div>
+      <AnimatePresence initial={false}>
       {open ? (
         <motion.div
           key="about"
@@ -31,12 +34,11 @@ export function About({ open, branch, onShow, onHide }: Props) {
           exit={{ opacity: 0 }}
           transition={FADE}
         >
-          <TreeShade keepClear={CLEAR} />
           <motion.section
             data-solid
             aria-label={title}
             aria-live="polite"
-            className="about-text pointer-events-auto absolute bottom-0 left-0 flex max-h-[52dvh] w-full flex-col px-6 pb-5 pt-3 text-[#eee8da] sm:max-h-[min(72dvh,640px)] sm:w-[460px] sm:px-10 sm:pb-9"
+            className="about-text pointer-events-auto absolute bottom-0 left-0 flex max-h-[48dvh] w-full flex-col px-6 pb-5 pt-3 text-[#eee8da] sm:max-h-[min(60dvh,500px)] sm:w-[430px] sm:px-10 sm:pb-9"
             initial={{ y: 16 }}
             animate={{ y: 0 }}
             exit={{ y: 16 }}
@@ -73,7 +75,6 @@ export function About({ open, branch, onShow, onHide }: Props) {
           exit={{ opacity: 0 }}
           transition={FADE}
         >
-          <TreeShade small />
           <button
             type="button"
             data-solid
@@ -85,7 +86,8 @@ export function About({ open, branch, onShow, onHide }: Props) {
           </button>
         </motion.div>
       )}
-    </AnimatePresence>
+      </AnimatePresence>
+    </>
   );
 }
 
@@ -137,7 +139,7 @@ function Part({ branch }: { branch: Branch }) {
           ))}
         </ul>
       )}
-      <ul className="list-disc space-y-1 pl-5 marker:text-[#a9a190]">
+      <ul className="list-disc space-y-2 pl-5 marker:text-[#a9a190]">
         {[...branch.entries].reverse().map((e) => (
           <li key={e.date + e.title}>
             {e.href ? (
@@ -147,8 +149,10 @@ function Part({ branch }: { branch: Branch }) {
             ) : (
               e.title
             )}
-            {e.org && <span className="text-[#cfc7b5]">, {e.org}</span>}
-            <span className="ml-2 text-xs text-[#a9a190]">{when(e)}</span>
+            <span className="block text-xs text-[#a9a190]">
+              {e.org && `${e.org} · `}
+              {when(e)}
+            </span>
           </li>
         ))}
       </ul>

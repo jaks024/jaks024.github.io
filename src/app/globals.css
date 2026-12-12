@@ -41,19 +41,11 @@ button {
   scrollbar-color: rgb(42 39 35 / 0.25) transparent;
 }
 
-/* The tree shadow behind the info panel sways from the corner the tree stands in.
-   The stray branches at its edge swing a little more, and out of step. */
-.tree-sway,
-.tree-sway-strays {
-  transform-origin: 0 100%;
-}
-
+/* The tree shadow behind the info panel sways from the corner the tree stands in
+   (its transform origin is set where it is drawn). */
 @media (prefers-reduced-motion: no-preference) {
   .tree-sway {
     animation: tree-sway 7s ease-in-out infinite alternate;
-  }
-  .tree-sway-strays {
-    animation: tree-sway-strays 4.6s ease-in-out infinite alternate;
   }
 }
 
@@ -63,15 +55,6 @@ button {
   }
   to {
     transform: rotate(0.45deg) translate(3px, -1px);
-  }
-}
-
-@keyframes tree-sway-strays {
-  from {
-    transform: rotate(-0.8deg) translate(-4px, 2px);
-  }
-  to {
-    transform: rotate(0.9deg) translate(5px, -2px);
   }
 }
 

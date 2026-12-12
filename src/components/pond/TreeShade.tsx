@@ -1,108 +1,175 @@
 "use client";
 
 import { useEffect, useRef } from "react";
-import { type RGB, between, ellipse, gauss, leaf, seeded, wash } from "./paint";
+import { type Pt, type Rand, between, gauss, leaf, seeded } from "./paint";
 
-// The shadow of a tree standing off the bottom-left corner, cast over the pond. The text
-// of the corner panel sits in its dense middle. Its leafy edge sways in the wind and
-// lets a few spots of sun through, away from the text.
+// The shadow of a tree that stands just off the bottom-left corner. It is grown, not
+// painted: limbs leave the trunk, taper and fork into branches and twigs, and leaves grow
+// along the twigs, densest in the middle of the crown. Everything is drawn as one solid
+// shape and shown at a single darkness, the way a real shadow is: overlaps do not get
+// darker, and light comes through only where there are gaps between the leaves.
 
-const SHADE: RGB = [12, 24, 26];
+const SHADE = "rgb(12,24,26)";
+// The canvas reaches this far past the screen on every side, so the sway never shows
+// its edge.
+const BLEED = 90;
 
-type Props = {
-  small?: boolean; // the little shadow that holds the "show" button when the panel is hidden
-  keepClear?: { w: number; h: number }; // the text box in the corner: no sun spots there
+type Tree = {
+  tx: number; // where the trunk stands, off screen
+  ty: number;
+  rx: number; // how far the crown reaches to the side and up
+  ry: number;
+  from: number; // the directions the limbs grow in, radians up from "right"
+  to: number;
+  limbs: number;
+  depth: number; // how many times branches fork
+  s: number; // the size of leaves and branches
+  flecks: number; // spots of sun let through the crown
+  text?: { w: number; y: number }; // the panel's text: right of w and above y it is clear
 };
 
-export function TreeShade({ small = false, keepClear }: Props) {
-  const canopy = useRef<HTMLCanvasElement>(null);
-  const strays = useRef<HTMLCanvasElement>(null);
+function treeFor(w: number, h: number): Tree {
+  if (w < 640)
+    return { tx: w * 0.35, ty: h + 50, rx: w * 0.9, ry: h * 0.6, from: 0.15, to: 2.6, limbs: 6, depth: 6, s: 0.8, flecks: 60, text: { w, y: h * 0.52 } };
+  return {
+    tx: -40,
+    ty: h + 40,
+    rx: Math.min(580, w * 0.45),
+    ry: Math.min(720, h * 0.82),
+    from: 0.04,
+    to: 1.52,
+    limbs: 6,
+    depth: 6,
+    s: 1,
+    flecks: 90,
+    text: { w: 430, y: h - Math.min(h * 0.6, 500) },
+  };
+}
+
+function paintTree(ctx: CanvasRenderingContext2D, t: Tree, rand: Rand) {
+  ctx.fillStyle = SHADE;
+  ctx.strokeStyle = SHADE;
+  ctx.lineCap = "round";
+  ctx.lineJoin = "round";
+
+  // How far out the crown reaches, 1 at the edge of its oval, uneven around it.
+  const p1 = rand() * 6;
+  const p2 = rand() * 6;
+  const edge = (a: number) => 1 + 0.09 * Math.sin(a * 4 + p1) + 0.05 * Math.sin(a * 9 + p2);
+  const out = (x: number, y: number) => {
+    const dx = (x - t.tx) / t.rx;
+    const dy = (t.ty - y) / t.ry;
+    return Math.hypot(dx, dy) / edge(Math.atan2(dy, dx));
+  };
+
+  const fill = (poly: Pt[]) => {
+    ctx.beginPath();
+    ctx.moveTo(poly[0][0], poly[0][1]);
+    for (let i = 1; i < poly.length; i++) ctx.lineTo(poly[i][0], poly[i][1]);
+    ctx.closePath();
+    ctx.fill();
+  };
+
+  // A spray of leaves around a point on a twig, pointing roughly along it.
+  const leaves = (x: number, y: number, a: number, n: number, spread: number) => {
+    for (let i = 0; i < n; i++) {
+      const la = a + gauss(rand) * 1.1;
+      const len = between(rand, 10, 21) * t.s;
+      const bx = x + gauss(rand) * spread;
+      const by = y + gauss(rand) * spread;
+      fill(leaf(bx, by, len, len * between(rand, 0.38, 0.55), -la, 7));
+    }
+  };
+
+  // A branch: a tapering, slightly wandering line that forks at its end.
+  const grow = (x: number, y: number, a: number, len: number, width: number, depth: number) => {
+    const steps = Math.max(3, Math.round(len / (9 * t.s)));
+    const bend = gauss(rand) * 0.35;
+    let px = x;
+    let py = y;
+    let pa = a;
+    for (let i = 0; i < steps; i++) {
+      pa += bend / steps + gauss(rand) * 0.05;
+      const nx = px + (Math.cos(pa) * len) / steps;
+      const ny = py - (Math.sin(pa) * len) / steps;
+      ctx.lineWidth = Math.max(0.8, width * (1 - (0.3 * i) / steps));
+      ctx.beginPath();
+      ctx.moveTo(px, py);
+      ctx.lineTo(nx, ny);
+      ctx.stroke();
+      // Leaves grow along the smaller branches, thicker toward the middle of the crown.
+      if (depth >= 1) {
+        const o = out(nx, ny);
+        const dense = o < 0.55 ? 3 : o < 0.8 ? 2 : 1;
+        if (rand() < 0.55 + depth * 0.06) leaves(nx, ny, pa, (2 + Math.floor(rand() * 3)) * dense, 7 * t.s * dense);
+      }
+      px = nx;
+      py = ny;
+    }
+    const o = out(px, py);
+    if (depth >= t.depth || width < 1 || o > 1) {
+      if (o < 1.12) leaves(px, py, pa, 9 + Math.floor(rand() * 6), 9 * t.s);
+      return;
+    }
+    const forks = rand() < 0.35 ? 3 : 2;
+    const fan = between(rand, 0.45, 0.8);
+    for (let k = 0; k < forks; k++) {
+      const turn = (k - (forks - 1) / 2) * fan + gauss(rand) * 0.15;
+      grow(px, py, pa + turn, len * between(rand, 0.62, 0.82), width * between(rand, 0.55, 0.7), depth + 1);
+    }
+  };
+
+  const reach = Math.hypot(t.rx, t.ry) / Math.SQRT2;
+  for (let i = 0; i < t.limbs; i++) {
+    const a = t.from + ((i + 0.5 + gauss(rand) * 0.25) / t.limbs) * (t.to - t.from);
+    grow(t.tx, t.ty, a, reach * between(rand, 0.24, 0.32), 24 * t.s, 0);
+  }
+
+  // The middle of the crown is thick with leaves from branches you cannot see apart.
+  // Spread evenly over its area, so there is shade right down to the trunk.
+  const mass = Math.round(520 * ((t.rx * t.ry) / (820 * 1000)));
+  for (let i = 0; i < mass; i++) {
+    const a = between(rand, t.from, t.to);
+    const f = Math.sqrt(rand()) * 0.68;
+    const x = t.tx + Math.cos(a) * t.rx * f * edge(a);
+    const y = t.ty - Math.sin(a) * t.ry * f * edge(a);
+    leaves(x, y, a + gauss(rand) * 0.8, 7, 12 * t.s);
+  }
+
+  // Sun flecks: light through small gaps in the leaves lands as soft round spots, all
+  // stretched the same way by the low sun. Only a few, and small, behind the text.
+  ctx.globalCompositeOperation = "destination-out";
+  const sun = -0.5;
+  for (let i = 0, n = 0; i < 3000 && n < t.flecks; i++) {
+    const a = between(rand, t.from, t.to);
+    const f = Math.sqrt(rand()) * 0.95;
+    const x = t.tx + Math.cos(a) * t.rx * f * edge(a);
+    const y = t.ty - Math.sin(a) * t.ry * f * edge(a);
+    const behindText = t.text && x < t.text.w && y > t.text.y;
+    if (behindText && rand() < 0.85) continue;
+    n++;
+    const r = between(rand, 2.5, behindText ? 4 : 9) * t.s;
+    ctx.beginPath();
+    ctx.ellipse(x, y, r * 1.45, r, sun, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  ctx.globalCompositeOperation = "source-over";
+}
+
+export function TreeShade() {
+  const canvas = useRef<HTMLCanvasElement>(null);
 
   useEffect(() => {
     const paint = () => {
       const w = window.innerWidth;
       const h = window.innerHeight;
       const dpr = Math.min(2, window.devicePixelRatio || 1);
-      const phone = w < 640;
-      // The shadow is an uneven oval around the corner, this wide and tall.
-      const rx = small ? 300 : phone ? w * 2.2 : Math.min(900, w * 0.75);
-      const ry = small ? 230 : phone ? h * 0.78 : Math.min(1150, h * 1.25);
-      const prep = (c: HTMLCanvasElement) => {
-        c.width = Math.round(w * dpr);
-        c.height = Math.round(h * dpr);
-        const ctx = c.getContext("2d")!;
-        ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-        return ctx;
-      };
-      const rand = seeded(small ? 43 : 41);
-      // How far out the canopy reaches at each angle (0 along the bottom, 90° up the side).
-      const p1 = rand() * 6;
-      const p2 = rand() * 6;
-      const reach = (a: number) => 1 + 0.1 * Math.sin(a * 5 + p1) + 0.06 * Math.sin(a * 11 + p2);
-      const at = (a: number, f: number): [number, number] => [Math.cos(a) * rx * f, h - Math.sin(a) * ry * f];
-
-      // The canopy: the dense middle, soft at the edge.
-      const c = prep(canopy.current!);
-      c.save();
-      c.translate(0, h);
-      c.scale(rx, ry);
-      const g = c.createRadialGradient(0, 0, 0, 0, 0, 1);
-      const rgba = (a: number) => `rgba(${SHADE.join(",")},${a})`;
-      g.addColorStop(0, rgba(0.95));
-      g.addColorStop(0.55, rgba(0.9));
-      g.addColorStop(0.72, rgba(0.62));
-      g.addColorStop(0.86, rgba(0.18));
-      g.addColorStop(1, rgba(0));
-      c.fillStyle = g;
-      c.fillRect(0, -1, 1, 1);
-      c.restore();
-
-      // The leafy edge: clumps of leaves around the rim of the canopy, and a few stray
-      // branches beyond it on a layer of their own, which sways a little differently.
-      const o = prep(strays.current!);
-      const clump = (l: CanvasRenderingContext2D, x: number, y: number, r: number, strength: number) => {
-        wash(l, ellipse(x, y, r * 0.75, r * 0.65, 12, rand() * 3), SHADE, rand, { layers: 6, alpha: 0.11 * strength, spread: 0.25, edge: 0 });
-        // Leaves at odd angles and depths, so the clump reads as foliage, not a flower.
-        const n = 12 + Math.floor(rand() * 8);
-        for (let i = 0; i < n; i++) {
-          const a = rand() * Math.PI * 2;
-          const d = r * between(rand, 0.1, 0.55);
-          const len = r * between(rand, 0.3, 0.6);
-          const sx = x + Math.cos(a) * d;
-          const sy = y + Math.sin(a) * d;
-          const tilt = a + gauss(rand) * 0.7;
-          wash(l, leaf(sx, sy, len, len * between(rand, 0.35, 0.55), tilt, 8), SHADE, rand, {
-            layers: 3,
-            alpha: 0.13 * strength,
-            spread: 0.15,
-            edge: 0,
-          });
-        }
-      };
-      const scale = small ? 0.45 : phone ? 0.7 : 1;
-      const count = small ? 14 : 34;
-      for (let i = 0; i < count; i++) {
-        const a = ((i + rand() * 0.8) / count) * (Math.PI / 2);
-        const [x, y] = at(a, reach(a) * between(rand, 0.74, 0.9));
-        clump(c, x, y, between(rand, 50, 105) * scale, 1);
-      }
-      for (let i = 0; i < count / 2; i++) {
-        const a = rand() * (Math.PI / 2);
-        const [x, y] = at(a, reach(a) * between(rand, 0.95, 1.12));
-        clump(o, x, y, between(rand, 28, 60) * scale, 0.6);
-      }
-
-      // Sun through gaps in the leaves, only near the edge and clear of the text.
-      c.globalCompositeOperation = "destination-out";
-      for (let i = 0, n = 0; i < 400 && n < (small ? 4 : 14); i++) {
-        const a = rand() * (Math.PI / 2);
-        const [x, y] = at(a, reach(a) * between(rand, 0.6, 0.95));
-        if (keepClear && x < keepClear.w + 30 && y > h - keepClear.h - 30) continue;
-        n++;
-        const r = between(rand, 7, 18) * scale;
-        wash(c, ellipse(x, y, r, r * between(rand, 0.55, 0.9), 10, rand() * 3), [0, 0, 0], rand, { layers: 4, alpha: 0.12, spread: 0.3, edge: 0 });
-      }
-      c.globalCompositeOperation = "source-over";
+      const c = canvas.current!;
+      c.width = Math.round((w + BLEED * 2) * dpr);
+      c.height = Math.round((h + BLEED * 2) * dpr);
+      const ctx = c.getContext("2d")!;
+      ctx.setTransform(dpr, 0, 0, dpr, BLEED * dpr, BLEED * dpr);
+      paintTree(ctx, treeFor(w, h), seeded(41));
     };
     paint();
     let timer = 0;
@@ -115,12 +182,14 @@ export function TreeShade({ small = false, keepClear }: Props) {
       window.removeEventListener("resize", onResize);
       window.clearTimeout(timer);
     };
-  }, [small, keepClear]);
+  }, []);
 
   return (
-    <div aria-hidden className="pointer-events-none absolute inset-0">
-      <canvas ref={canopy} className="tree-sway absolute inset-0 size-full blur-[3px]" />
-      <canvas ref={strays} className="tree-sway-strays absolute inset-0 size-full blur-[3px]" />
-    </div>
+    <canvas
+      ref={canvas}
+      aria-hidden
+      className="tree-sway pointer-events-none absolute opacity-[0.88] blur-[4px]"
+      style={{ inset: -BLEED, width: `calc(100% + ${BLEED * 2}px)`, height: `calc(100% + ${BLEED * 2}px)`, transformOrigin: `${BLEED}px calc(100% - ${BLEED}px)` }}
+    />
   );
 }
