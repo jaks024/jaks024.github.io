@@ -6,7 +6,7 @@ import { type PondObject, branches, profile } from "@/content";
 import { EASE_OUT } from "@/lib/motion";
 import { About } from "./About";
 import { PondLife } from "./life";
-import { NOTE_TILT, finish, makeLayout, paintObject, paintSurface, paintWater } from "./scene";
+import { NOTE_TILT, type Roots, finish, makeLayout, paintObject, paintSurface, paintWater } from "./scene";
 import { tracePath } from "./paint";
 import { THEMES, type ThemeId } from "./themes";
 import { DROP, SPREAD, SPREAD_EASE, TEXT, TREE, rippleFar, rippleReaches } from "./intro";
@@ -41,7 +41,12 @@ const dprOf = () => Math.min(2, window.devicePixelRatio || 1);
 const CANVAS = "pointer-events-none absolute left-0 top-0 opacity-0 transition-opacity duration-1000 group-data-[ready=true]:opacity-100";
 const FADE = 0.6; // seconds the pond takes to change from one theme to the next
 const BUDGET_MS = 9; // painting time per frame while the pond is first painted
-const RETHEME_MS = 24; // and while a theme change is painted, so the change comes quickly
+const RETHEME_MS = 12; // while a theme someone opened is painted, if it is not ready yet
+const AHEAD_MS = 3; // while the other themes are painted ahead of time
+const AHEAD_AFTER = 2.5; // seconds after the pond shows before painting ahead starts
+// The painted layers become textures that are all kept, so their size is capped: no
+// sharper than the water is drawn (1.5x), and about 2 megapixels a layer at most.
+const LAYER_PX = 2.1e6;
 
 export function Pond() {
   const size = useSyncExternalStore(subscribe, getSize, getServerSize);
@@ -95,13 +100,14 @@ export function Pond() {
   useEffect(() => {
     if (!layout) return;
     const dpr = dprOf();
-    const prep = (c: HTMLCanvasElement) => {
-      c.width = Math.round(layout.w * dpr);
-      c.height = Math.round(layout.h * dpr);
+    const paintDpr = Math.min(dpr, 1.5, Math.sqrt(LAYER_PX / (layout.w * layout.h)));
+    const prep = (c: HTMLCanvasElement, d = paintDpr) => {
+      c.width = Math.round(layout.w * d);
+      c.height = Math.round(layout.h * d);
       c.style.width = `${layout.w}px`;
       c.style.height = `${layout.h}px`;
       const ctx = c.getContext("2d")!;
-      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      ctx.setTransform(d, 0, 0, d, 0, 0);
       return ctx;
     };
     // The water and the ground are painted apart, each across the whole screen. The
@@ -122,7 +128,7 @@ export function Pond() {
     // is seen; with it they are only the sources the water's textures are made from.
     const paint = function* (t: ThemeId) {
       yield* paintWater(prep(pondC), prep(groundC), layout, THEMES[t]);
-      composite();
+      if (!surface) composite(); // only seen without WebGL
       yield;
       return yield* paintSurface(
         { pads: prep(pads.current!), rocks: prep(rocks.current!), plants: prep(plants.current!), grass: prep(grass.current!) },
@@ -182,7 +188,7 @@ export function Pond() {
     // plants moving in the wind. The 2D canvases come back if WebGL is missing or lost.
     sliced(paint(first), (roots) => {
       raf = requestAnimationFrame(async () => {
-        pond = new PondLife(layout, prep(under.current!), prep(top.current!), dpr, still);
+        pond = new PondLife(layout, prep(under.current!, dpr), prep(top.current!, dpr), dpr, still);
         pond.setTheme(first);
         life.current = pond;
         const maps = still ? null : await bitmaps();
@@ -197,35 +203,76 @@ export function Pond() {
         setQuick(still);
         setGathered(performance.now() - opened.current > 450);
         setReady(true);
+        aheadFrom = performance.now() + AHEAD_AFTER * 1000;
         retheme.current?.(themeNow.current); // in case an object was opened while painting
+        work();
       });
     });
 
-    // A theme change paints the new theme a slice per frame (the water keeps showing the
-    // old one meanwhile), then fades it in. Without WebGL it is painted at once.
+    // Every theme is painted ahead of time, a little each frame, and kept on the graphics
+    // chip, so a theme change only fades. A theme someone opens before it is ready is
+    // painted next, faster. Without WebGL a theme is painted at once when it is opened.
     let wanted = first;
+    let aheadFrom = Infinity;
+    let job: { t: ThemeId; run: Generator<void, Roots> } | null = null;
+    const uploading = new Set<ThemeId>();
     const show = (t: ThemeId) => {
+      surface?.show(t, FADE);
       pond?.setTheme(t);
       setShown(t);
     };
-    const pourIn = async (t: ThemeId) => {
-      const maps = await bitmaps();
-      if (t !== wanted || !surface) return Object.values(maps).forEach((m) => m.close());
-      surface.retheme(maps, THEMES[t], FADE);
-      Object.values(maps).forEach((m) => m.close());
-      show(t);
+    // Turns the painted canvases into bitmaps (a copy taken now, so the next theme can be
+    // painted at once), then uploads them a layer per frame.
+    const keep = async (t: ThemeId) => {
+      uploading.add(t);
+      const maps = await Promise.all(keys.map((k) => createImageBitmap(sources[k], { premultiplyAlpha: "premultiply" })));
+      for (let i = 0; i < keys.length; i++) {
+        await new Promise((r) => requestAnimationFrame(r));
+        if (!alive || !surface) break;
+        surface.keepLayer(THEMES[t], keys[i], maps[i]);
+      }
+      maps.forEach((m) => m.close());
+      uploading.delete(t);
+      if (alive && surface?.has(t) && t === wanted) show(t);
+      work();
+    };
+    const waiting = (t: ThemeId) => !surface!.has(t) && !uploading.has(t);
+    let working = false;
+    const work = () => {
+      if (working || !alive || !surface) return;
+      working = true;
+      const frame = () => {
+        if (!alive || !surface) return void (working = false);
+        if (job && job.t !== wanted && waiting(wanted)) job = null; // the opened theme goes first
+        if (!job) {
+          const ahead = performance.now() >= aheadFrom;
+          const t = waiting(wanted) ? wanted : ahead ? (Object.keys(THEMES) as ThemeId[]).find(waiting) : undefined;
+          if (!t) {
+            working = false;
+            if (!ahead && aheadFrom < Infinity) setTimeout(work, aheadFrom - performance.now());
+            return;
+          }
+          job = { t, run: paint(t) };
+        }
+        const end = performance.now() + (job.t === wanted ? RETHEME_MS : AHEAD_MS);
+        while (performance.now() < end) {
+          if (!job.run.next().done) continue;
+          void keep(job.t);
+          job = null;
+          break;
+        }
+        raf = requestAnimationFrame(frame);
+      };
+      raf = requestAnimationFrame(frame);
     };
     retheme.current = (t) => {
       if (t === wanted || !pond) return;
       wanted = t;
-      cancelAnimationFrame(raf);
-      const job = paint(t);
       if (!surface) {
-        finish(job);
+        finish(paint(t));
         show(t);
-        return;
-      }
-      sliced(job, () => void pourIn(t), RETHEME_MS);
+      } else if (surface.has(t)) show(t);
+      else work();
     };
 
     return () => {

@@ -1,5 +1,5 @@
 import { type Layout, type Roots, shoreDist, shoreSigned } from "./scene";
-import type { Theme } from "./themes";
+import type { Theme, ThemeId } from "./themes";
 import { seeded } from "./paint";
 import { rippleFar, rippleRadius, DROP } from "./intro";
 
@@ -368,6 +368,9 @@ export class WaterSurface {
   private uWind: WebGLUniformLocation | null;
   private uAlpha: WebGLUniformLocation | null;
   private looks: Look[] = []; // the base look first, then any fading in over it
+  // Every theme's painted layers, kept on the graphics chip once uploaded, so a theme
+  // change only has to fade. Uploaded a layer at a time with `keepLayer`.
+  private kept = new Map<ThemeId, { theme: Theme; tex: (WebGLTexture | null)[] }>();
   private pads: { x: number; y: number; r: number; cells: Int32Array }[];
   private padShift: Float32Array; // px each pad has been pushed from its rest, x then y
   private padVel: Float32Array;
@@ -605,7 +608,9 @@ export class WaterSurface {
     // Later looks are blended over the earlier ones.
     gl.enable(gl.BLEND);
     gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
-    this.retheme({ painting, ground, pads, rocks, plants, grass }, theme, 0);
+    const first = { painting, ground, pads, rocks, plants, grass };
+    for (const [, , key] of LOOK_UNITS) this.keepLayer(theme, key, first[key]);
+    this.show(theme.id, 0);
     // Draw once now: an empty WebGL canvas is black, and would flash before the first frame.
     this.frame(0, 0);
   }
@@ -613,22 +618,35 @@ export class WaterSurface {
   // Starts fading in a new look, painted on the given layers, over `fade` seconds. The
   // layers are uploaded now, so they can be painted over for the next theme. Bitmaps
   // made with premultiplied alpha upload without stalling the page; canvases can stall.
-  retheme(layers: Record<LookLayer, HTMLCanvasElement | ImageBitmap>, theme: Theme, fade: number) {
+  // Uploads one painted layer of a theme and keeps it.
+  keepLayer(theme: Theme, key: LookLayer, source: HTMLCanvasElement | ImageBitmap) {
     const { gl } = this;
+    let entry = this.kept.get(theme.id);
+    if (!entry) this.kept.set(theme.id, (entry = { theme, tex: LOOK_UNITS.map(() => null) }));
+    const i = LOOK_UNITS.findIndex(([, , k]) => k === key);
+    const t = entry.tex[i] ?? gl.createTexture()!;
+    gl.activeTexture(gl.TEXTURE0 + LOOK_UNITS[i][0]);
+    gl.bindTexture(gl.TEXTURE_2D, t);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
     gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, true);
-    const tex = LOOK_UNITS.map(([unit, , key]) => {
-      const t = gl.createTexture()!;
-      gl.activeTexture(gl.TEXTURE0 + unit);
-      gl.bindTexture(gl.TEXTURE_2D, t);
-      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
-      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
-      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
-      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
-      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, layers[key]);
-      return t;
-    });
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, source);
     gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
-    this.looks.push({ tex, theme, from: this.time, fade });
+    entry.tex[i] = t;
+  }
+
+  // Whether every layer of a theme has been uploaded.
+  has(id: ThemeId) {
+    return this.kept.get(id)?.tex.every(Boolean) ?? false;
+  }
+
+  // Fades a kept theme in over `fade` seconds.
+  show(id: ThemeId, fade: number) {
+    const entry = this.kept.get(id);
+    if (!entry || !this.has(id) || this.looks.at(-1)?.theme.id === id) return;
+    this.looks.push({ tex: entry.tex as WebGLTexture[], theme: entry.theme, from: this.time, fade });
   }
 
   private loc(name: string) {
@@ -809,7 +827,7 @@ export class WaterSurface {
     const progress = (k: Look) => (k.fade > 0 ? Math.min(1, Math.max(0, (time - k.from) / k.fade)) : 1);
     for (let i = this.looks.length - 1; i > 0; i--) {
       if (progress(this.looks[i]) < 1) continue;
-      for (const old of this.looks.splice(0, i)) old.tex.forEach((t) => gl.deleteTexture(t));
+      this.looks.splice(0, i); // the textures stay kept
       break;
     }
     this.looks.forEach((k, i) => {
@@ -821,7 +839,7 @@ export class WaterSurface {
   dispose() {
     const { gl } = this;
     this.textures.forEach((t) => gl.deleteTexture(t));
-    this.looks.forEach((k) => k.tex.forEach((t) => gl.deleteTexture(t)));
+    this.kept.forEach((k) => k.tex.forEach((t) => t && gl.deleteTexture(t)));
     gl.deleteBuffer(this.buffer);
     gl.deleteProgram(this.program);
   }
