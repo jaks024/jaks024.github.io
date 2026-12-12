@@ -1,4 +1,5 @@
 import { type Layout, type Roots, shoreDist } from "./scene";
+import type { Theme } from "./themes";
 import { seeded } from "./paint";
 
 // The water surface, drawn with WebGL. It takes the painted pond and the fish layer as
@@ -8,6 +9,8 @@ import { seeded } from "./paint";
 // On top it lays the lily pads (bobbing and riding the ripples), the rocks, and the
 // plants. Plants swing back and forth from their roots: a bend field holds how far each
 // point is from the nearest root, so tips move and roots stay put.
+// Each theme is a "look": its own painted textures and colors. A new look is drawn over
+// the old one with rising opacity, so the pond changes theme without a cut.
 
 const VERT = `
 attribute vec2 aPos;
@@ -38,6 +41,11 @@ uniform vec2 uTexel;
 uniform float uTime;
 uniform vec2 uWind;
 uniform vec3 uPaper;
+uniform vec3 uFish;
+uniform vec3 uLight;
+uniform float uSheen;
+uniform float uClouds;
+uniform float uAlpha;
 varying vec2 vUv;
 
 void main() {
@@ -67,13 +75,13 @@ void main() {
   vec4 paint = texture2D(uWater, uv + off);
   vec3 water = paint.rgb + uPaper * (1.0 - paint.a);
   vec4 life = texture2D(uLife, uv + off * 1.5);
-  vec3 col = water * (1.0 - life.a) + life.rgb;
+  vec3 col = water * (1.0 - life.a) + life.rgb * uFish;
 
   // Wind-roughened water reflects more sky, so gusts show as drifting lighter patches.
-  col += vec3(0.85, 0.93, 0.95) * smoothstep(0.45, 1.15, gust) * 0.06 * mask;
+  col += uLight * 0.92 * smoothstep(0.45, 1.15, gust) * 0.06 * uSheen * mask;
 
   float lit = dot(g, vec2(-0.6, -0.8));
-  col += vec3(0.95, 1.0, 1.0) * (lit * 0.09 + smoothstep(0.2, 0.6, lit) * 0.14) * mask;
+  col += uLight * (lit * 0.09 + smoothstep(0.2, 0.6, lit) * 0.14) * mask;
 
   // Lily pads bob back and forth downwind and ride the ripples.
   vec2 drift = texture2D(uNoise, p * 0.08 - uWind * uTime * 0.006).rg * 2.0 - 1.0;
@@ -111,10 +119,10 @@ void main() {
   vec2 cp = (px - uWind * uTime * 24.0 * uScale) / (950.0 * uScale);
   float cloud = texture2D(uNoise, cp + 0.13).b * 0.7 + texture2D(uNoise, cp * 2.3 + 0.61).b * 0.3;
   float clear = 0.7 + 0.24 * (0.5 + 0.5 * sin(uTime * 0.052 - 1.2));
-  float shade = smoothstep(clear, clear + 0.1, cloud);
+  float shade = min(1.0, smoothstep(clear, clear + 0.1, cloud) * uClouds);
   col *= mix(vec3(1.0), vec3(0.66, 0.71, 0.82), shade * 0.9);
 
-  gl_FragColor = vec4(col, 1.0);
+  gl_FragColor = vec4(col, uAlpha);
 }`;
 
 const CELL = 6; // about this many px per ripple cell
@@ -194,6 +202,18 @@ function bendField(W: number, H: number, cw: number, ch: number, roots: [number,
   return out;
 }
 
+// The painted layers of a look, and the texture units they use.
+const LOOK_UNITS = [
+  [0, "uWater", "painting"],
+  [5, "uPads", "pads"],
+  [6, "uRocks", "rocks"],
+  [7, "uPlants", "plants"],
+  [8, "uGrass", "grass"],
+] as const;
+
+type Look = { tex: WebGLTexture[]; theme: Theme; from: number; fade: number };
+export type LookLayer = (typeof LOOK_UNITS)[number][2];
+
 export class WaterSurface {
   private life: HTMLCanvasElement;
   private W: number;
@@ -211,16 +231,20 @@ export class WaterSurface {
   private buffer: WebGLBuffer;
   private uTime: WebGLUniformLocation | null;
   private uWind: WebGLUniformLocation | null;
+  private uAlpha: WebGLUniformLocation | null;
+  private looks: Look[] = []; // the base look first, then any fading in over it
+  private locs = new Map<string, WebGLUniformLocation | null>();
+  private time = 0;
 
   // Returns null where WebGL is missing or too small for the painting.
-  static create(canvas: HTMLCanvasElement, l: Layout, layers: Layers, roots: Roots, dpr: number) {
+  static create(canvas: HTMLCanvasElement, l: Layout, layers: Layers, roots: Roots, theme: Theme, dpr: number) {
     try {
       const gl = canvas.getContext("webgl", { alpha: false, antialias: false, premultipliedAlpha: false });
       if (!gl) return null;
       const max = gl.getParameter(gl.MAX_TEXTURE_SIZE) as number;
       if (layers.painting.width > max || layers.painting.height > max) return null;
       if ((gl.getParameter(gl.MAX_TEXTURE_IMAGE_UNITS) as number) < 9) return null;
-      return new WaterSurface(gl, canvas, l, layers, roots, dpr);
+      return new WaterSurface(gl, canvas, l, layers, roots, theme, dpr);
     } catch {
       return null;
     }
@@ -232,6 +256,7 @@ export class WaterSurface {
     l: Layout,
     { painting, life, pads, rocks, plants, grass }: Layers,
     roots: Roots,
+    theme: Theme,
     dpr: number,
   ) {
     this.life = life;
@@ -304,18 +329,7 @@ export class WaterSurface {
       gl.uniform1i(gl.getUniformLocation(program, name), unit);
       return t;
     };
-    // Painted layers are uploaded once, premultiplied, for simple "over" blending.
-    const still = (unit: number, name: string, source: HTMLCanvasElement) => {
-      texture(unit, name);
-      gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, true);
-      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, source);
-      gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
-    };
-    still(0, "uWater", painting);
-    still(5, "uPads", pads);
-    still(6, "uRocks", rocks);
-    still(7, "uPlants", plants);
-    still(8, "uGrass", grass);
+    for (const [unit, name] of LOOK_UNITS) gl.uniform1i(gl.getUniformLocation(program, name), unit);
     texture(1, "uLife");
     texture(2, "uRipple");
     gl.texImage2D(gl.TEXTURE_2D, 0, gl.LUMINANCE, this.W, this.H, 0, gl.LUMINANCE, gl.UNSIGNED_BYTE, this.bytes);
@@ -327,9 +341,55 @@ export class WaterSurface {
     gl.uniform2f(gl.getUniformLocation(program, "uSize"), l.w, l.h);
     gl.uniform1f(gl.getUniformLocation(program, "uScale"), l.s);
     gl.uniform2f(gl.getUniformLocation(program, "uTexel"), 1 / this.W, 1 / this.H);
-    gl.uniform3f(gl.getUniformLocation(program, "uPaper"), 0xf3 / 255, 0xee / 255, 0xe3 / 255);
     this.uTime = gl.getUniformLocation(program, "uTime");
     this.uWind = gl.getUniformLocation(program, "uWind");
+    this.uAlpha = gl.getUniformLocation(program, "uAlpha");
+    // Later looks are blended over the earlier ones.
+    gl.enable(gl.BLEND);
+    gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
+    this.retheme({ painting, pads, rocks, plants, grass }, theme, 0);
+  }
+
+  // Starts fading in a new look, painted on the given layers, over `fade` seconds. The
+  // layers are uploaded now, so they can be painted over for the next theme. Bitmaps
+  // made with premultiplied alpha upload without stalling the page; canvases can stall.
+  retheme(layers: Record<LookLayer, HTMLCanvasElement | ImageBitmap>, theme: Theme, fade: number) {
+    const { gl } = this;
+    gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, true);
+    const tex = LOOK_UNITS.map(([unit, , key]) => {
+      const t = gl.createTexture()!;
+      gl.activeTexture(gl.TEXTURE0 + unit);
+      gl.bindTexture(gl.TEXTURE_2D, t);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, layers[key]);
+      return t;
+    });
+    gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
+    this.looks.push({ tex, theme, from: this.time, fade });
+  }
+
+  private draw(look: Look, alpha: number) {
+    const { gl, program } = this;
+    LOOK_UNITS.forEach(([unit], i) => {
+      gl.activeTexture(gl.TEXTURE0 + unit);
+      gl.bindTexture(gl.TEXTURE_2D, look.tex[i]);
+    });
+    const t = look.theme;
+    const loc = (name: string) => {
+      if (!this.locs.has(name)) this.locs.set(name, gl.getUniformLocation(program, name));
+      return this.locs.get(name)!;
+    };
+    const rgb = (name: string, [r, g, b]: readonly number[]) => gl.uniform3f(loc(name), r / 255, g / 255, b / 255);
+    rgb("uPaper", t.paper);
+    rgb("uFish", t.fish);
+    rgb("uLight", t.light);
+    gl.uniform1f(loc("uSheen"), t.sheen);
+    gl.uniform1f(loc("uClouds"), t.clouds);
+    gl.uniform1f(this.uAlpha, alpha);
+    gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
   }
 
   // Pushes the water down in a cone around (x, y); it springs back as rings.
@@ -386,12 +446,25 @@ export class WaterSurface {
     const a = 0.55 + 0.35 * Math.sin(time * 0.04);
     gl.uniform1f(this.uTime, time);
     gl.uniform2f(this.uWind, Math.cos(a), Math.sin(a));
-    gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+
+    // Once a look has fully faded in, the looks under it are no longer seen.
+    this.time = time;
+    const progress = (k: Look) => (k.fade > 0 ? Math.min(1, Math.max(0, (time - k.from) / k.fade)) : 1);
+    for (let i = this.looks.length - 1; i > 0; i--) {
+      if (progress(this.looks[i]) < 1) continue;
+      for (const old of this.looks.splice(0, i)) old.tex.forEach((t) => gl.deleteTexture(t));
+      break;
+    }
+    this.looks.forEach((k, i) => {
+      const p = i === 0 ? 1 : progress(k);
+      this.draw(k, p * p * (3 - 2 * p));
+    });
   }
 
   dispose() {
     const { gl } = this;
     this.textures.forEach((t) => gl.deleteTexture(t));
+    this.looks.forEach((k) => k.tex.forEach((t) => gl.deleteTexture(t)));
     gl.deleteBuffer(this.buffer);
     gl.deleteProgram(this.program);
   }

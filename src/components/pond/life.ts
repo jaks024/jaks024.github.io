@@ -1,5 +1,6 @@
 import { type Layout, room, roomGradient } from "./scene";
 import { type Pt, type RGB, type Rand, between, brush, ellipse, gauss, leaf, pick, seeded, shade, tracePath, wash } from "./paint";
+import type { ThemeId } from "./themes";
 import type { WaterSurface } from "./waterGL";
 
 type Ctx = CanvasRenderingContext2D;
@@ -238,7 +239,19 @@ type Frog = {
 
 /* Leaves -------------------------------------------------------------------------- */
 
-type Leaf = { c: HTMLCanvasElement; size: number; x: number; y: number; a: number; spin: number; vx: number; vy: number };
+// A floating leaf. Each has an autumn look too; the extra ones only float in the fall.
+type Leaf = {
+  c: HTMLCanvasElement;
+  fc: HTMLCanvasElement;
+  extra: boolean;
+  size: number;
+  x: number;
+  y: number;
+  a: number;
+  spin: number;
+  vx: number;
+  vy: number;
+};
 
 const LEAF_COLORS: RGB[] = [
   [196, 160, 70],
@@ -246,6 +259,27 @@ const LEAF_COLORS: RGB[] = [
   [240, 180, 196],
   [150, 170, 80],
 ];
+const FALL_COLORS: RGB[] = [
+  [214, 112, 48],
+  [196, 70, 44],
+  [228, 164, 64],
+  [182, 90, 40],
+];
+
+type Firefly = { x: number; y: number; a: number; phase: number; speed: number };
+
+// The soft glow of a firefly, painted once.
+function glowArt(size: number, dpr: number) {
+  const art = sprite(size, size, dpr);
+  const g = art.ctx.createRadialGradient(size / 2, size / 2, 0, size / 2, size / 2, size / 2);
+  g.addColorStop(0, "rgba(255,246,190,1)");
+  g.addColorStop(0.12, "rgba(255,236,150,0.9)");
+  g.addColorStop(0.4, "rgba(240,230,120,0.22)");
+  g.addColorStop(1, "rgba(240,230,120,0)");
+  art.ctx.fillStyle = g;
+  art.ctx.fillRect(0, 0, size, size);
+  return art.c;
+}
 
 /* The living pond ----------------------------------------------------------------- */
 
@@ -264,6 +298,12 @@ export class PondLife {
   private nextKiss = 2;
   private rand: Rand = seeded(Math.floor(Math.random() * 1e9));
   private water: WaterSurface | null = null;
+  private flies: Firefly[] = [];
+  private glow: HTMLCanvasElement;
+  // How much it is night and fall right now; they ease toward their targets.
+  private night = 0;
+  private fall = 0;
+  private want = { night: 0, fall: 0 };
 
   constructor(
     private l: Layout,
@@ -322,15 +362,20 @@ export class PondLife {
       });
     }
 
-    for (let i = 0; i < 4; i++) {
+    for (let i = 0; i < 14; i++) {
       const size = between(rand, 14, 20) * s;
-      const art = sprite(size, size, dpr);
-      wash(art.ctx, leaf(size * 0.1, size / 2, size * 0.8, size * 0.42, 0, 8), LEAF_COLORS[i], rand, {
-        layers: 8,
-        alpha: 0.18,
-        spread: 0.08,
-        edge: 0.8,
-      });
+      const paintLeaf = (color: RGB) => {
+        const art = sprite(size, size, dpr);
+        wash(art.ctx, leaf(size * 0.1, size / 2, size * 0.8, size * 0.42, 0, 8), color, rand, {
+          layers: 8,
+          alpha: 0.18,
+          spread: 0.08,
+          edge: 0.8,
+        });
+        return art.c;
+      };
+      const c = paintLeaf(LEAF_COLORS[i % 4]);
+      const fc = paintLeaf(FALL_COLORS[i % 4]);
       let x = l.w * 0.7;
       let y = l.h * 0.5;
       for (let k = 0; k < 50; k++) {
@@ -339,7 +384,12 @@ export class PondLife {
         if (room(l, x, y) > 60 * s) break;
       }
       const a = rand() * Math.PI * 2;
-      this.leaves.push({ c: art.c, size, x, y, a, spin: gauss(rand) * 0.15, vx: Math.cos(a) * 5 * s, vy: Math.sin(a) * 5 * s });
+      this.leaves.push({ c, fc, extra: i >= 4, size, x, y, a, spin: gauss(rand) * 0.15, vx: Math.cos(a) * 5 * s, vy: Math.sin(a) * 5 * s });
+    }
+
+    this.glow = glowArt(26 * s, dpr);
+    for (let i = 0; i < (l.portrait ? 12 : 22); i++) {
+      this.flies.push({ x: rand() * l.w, y: rand() * l.h, a: rand() * Math.PI * 2, phase: rand() * 10, speed: between(rand, 6, 16) * s });
     }
   }
 
@@ -367,6 +417,16 @@ export class PondLife {
   // The WebGL water, when there is one. It shows ripples itself, so the painted rings stop.
   attach(water: WaterSurface | null) {
     this.water = water;
+  }
+
+  // Fireflies come out at night; extra leaves float in the fall.
+  setTheme(theme: ThemeId) {
+    this.want = { night: theme === "night" ? 1 : 0, fall: theme === "fall" ? 1 : 0 };
+    if (this.still) {
+      this.night = this.want.night;
+      this.fall = this.want.fall;
+      this.draw();
+    }
   }
 
   ripple(x: number, y: number, size: number) {
@@ -531,6 +591,21 @@ export class PondLife {
     }
 
     this.ripples = this.ripples.filter((r) => this.time - r.t < r.life);
+
+    // Night and fall ease in and out over about a second, with the water's crossfade.
+    const ease = Math.min(1, dt * 2.2);
+    this.night += (this.want.night - this.night) * ease;
+    this.fall += (this.want.fall - this.fall) * ease;
+
+    if (this.night > 0.01) {
+      for (const fl of this.flies) {
+        fl.a += gauss(rand) * dt * 1.6;
+        fl.x += Math.cos(fl.a) * fl.speed * dt;
+        fl.y += Math.sin(fl.a) * fl.speed * dt;
+        if (fl.x < 0 || fl.x > l.w || fl.y < 0 || fl.y > l.h) fl.a += Math.PI;
+        fl.phase += dt;
+      }
+    }
   }
 
   private drawFish(ctx: Ctx, f: Fish, shadow: boolean) {
@@ -657,13 +732,36 @@ export class PondLife {
 
     const t = this.top;
     t.clearRect(0, 0, w, h);
+    const { night, fall } = this;
     for (const lf of this.leaves) {
+      const seen = lf.extra ? fall : 1;
+      if (seen < 0.01) continue;
       t.save();
       t.translate(lf.x, lf.y);
       t.rotate(lf.a);
-      t.drawImage(lf.c, -lf.size / 2, -lf.size / 2, lf.size, lf.size);
+      t.globalAlpha = seen * (1 - fall);
+      if (t.globalAlpha > 0.01) t.drawImage(lf.c, -lf.size / 2, -lf.size / 2, lf.size, lf.size);
+      t.globalAlpha = seen * fall;
+      if (t.globalAlpha > 0.01) t.drawImage(lf.fc, -lf.size / 2, -lf.size / 2, lf.size, lf.size);
       t.restore();
     }
     for (const f of this.frogs) this.drawFrog(t, f);
+
+    // At night the frogs and leaves sit in the dark, and fireflies drift over everything.
+    if (night > 0.01) {
+      t.save();
+      t.globalCompositeOperation = "source-atop";
+      t.fillStyle = `rgba(8,16,34,${0.55 * night})`;
+      t.fillRect(0, 0, w, h);
+      t.restore();
+      const g = 26 * s;
+      for (const fl of this.flies) {
+        const blink = Math.max(0, Math.sin(fl.phase * 1.3) * 0.6 + 0.4);
+        if (blink < 0.02) continue;
+        t.globalAlpha = night * blink;
+        t.drawImage(this.glow, fl.x - g / 2, fl.y - g / 2, g, g);
+      }
+      t.globalAlpha = 1;
+    }
   }
 }

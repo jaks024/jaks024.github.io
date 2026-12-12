@@ -29,19 +29,24 @@ export type Entry = {
   placeholder?: boolean;
 };
 
+// The look the pond takes while a part is open: "day" is also the look for the intro.
+export type PondTheme = "day" | "summer" | "fall" | "night";
+
 export type Branch = {
   id: string;
   object: PondObject;
+  theme: PondTheme;
   title: string;
   summary: string;
   stats?: string[];
-  images?: string[]; // shown as small prints on the sheet
+  images?: string[]; // shown as small prints in the panel
   entries: Entry[];
 };
 
 export const branches: Branch[] = [
   {
     id: "art",
+    theme: "night",
     object: "brush",
     title: "Art",
     summary: "Drawing since 2019. Character illustration, fan art and commissions.",
@@ -85,6 +90,7 @@ export const branches: Branch[] = [
   },
   {
     id: "work",
+    theme: "summer",
     object: "boat",
     title: "Professional work",
     summary: "Software engineering, from Waterloo math to growth teams in fintech.",
@@ -124,6 +130,7 @@ export const branches: Branch[] = [
   },
   {
     id: "refern",
+    theme: "day",
     object: "bottle",
     title: "refern & refdrop",
     summary: "Tools for artists. refern organizes references. refdrop takes in commission requests.",
@@ -162,6 +169,7 @@ export const branches: Branch[] = [
   },
   {
     id: "hobby",
+    theme: "fall",
     object: "hat",
     title: "Hobbies",
     summary: "Away from the desk: lifting, climbing, and slowly learning music.",

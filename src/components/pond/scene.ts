@@ -16,6 +16,7 @@ import {
   shift,
   wash,
 } from "./paint";
+import type { Theme } from "./themes";
 
 export type Pad = { x: number; y: number; r: number; rot: number; flower: boolean };
 export type Spot = { x: number; y: number };
@@ -213,50 +214,24 @@ export function makeLayout(w: number, h: number): Layout {
   return l;
 }
 
-const PAPER: RGB = [243, 238, 227];
-const SHORE: RGB[] = [
-  [198, 178, 138],
-  [176, 160, 118],
-  [150, 162, 104],
-  [128, 148, 92],
-  [188, 170, 130],
-];
-const UNDER: RGB[] = [
-  [70, 112, 84],
-  [88, 120, 96],
-  [120, 118, 100],
-  [60, 98, 90],
-];
-const ROCK: RGB[] = [
-  [146, 140, 128],
-  [128, 132, 130],
-  [160, 150, 132],
-  [118, 116, 112],
-];
-const REED: RGB[] = [
-  [96, 128, 60],
-  [120, 146, 70],
-  [80, 110, 58],
-  [140, 150, 80],
-];
-const LEAFY: RGB[] = [
-  [86, 132, 72],
-  [104, 146, 78],
-  [70, 116, 70],
-];
-const CANOPY: RGB[] = [
-  [62, 98, 60],
-  [80, 118, 66],
-  [48, 82, 56],
-  [96, 128, 70],
-];
+// Shadows under the floating objects, which look the same in every theme.
 const SHADOW: RGB = [24, 54, 58];
 
+// Painting a theme takes long enough to drop frames, so the painters below are
+// generators: they pause after each stroke group, and the caller decides how much to
+// paint per frame. `finish` paints everything at once.
+export function finish<T>(job: Generator<void, T>): T {
+  for (;;) {
+    const r = job.next();
+    if (r.done) return r.value;
+  }
+}
+
 // The bottom layer: paper, land and water. Fish swim on top of it.
-export function paintWater(ctx: CanvasRenderingContext2D, l: Layout) {
+export function* paintWater(ctx: CanvasRenderingContext2D, l: Layout, t: Theme): Generator<void, void> {
   const rand = seeded(11);
   const { w, h, s } = l;
-  ctx.fillStyle = `rgb(${PAPER.join(",")})`;
+  ctx.fillStyle = `rgb(${t.paper.join(",")})`;
   ctx.fillRect(0, 0, w, h);
 
   // Land: earth and grass washes wherever there is no water.
@@ -266,20 +241,22 @@ export function paintWater(ctx: CanvasRenderingContext2D, l: Layout) {
     if (shoreDist(l, x, y) > 0) continue;
     n++;
     const r = between(rand, 60, 160) * s;
-    wash(ctx, ellipse(x, y, r, r * between(rand, 0.6, 1), 10, rand() * 3), pick(rand, SHORE), rand, {
+    wash(ctx, ellipse(x, y, r, r * between(rand, 0.6, 1), 10, rand() * 3), pick(rand, t.land), rand, {
       layers: 10,
       alpha: 0.06,
       spread: 0.25,
       edge: 0.2,
     });
+    yield;
   }
 
   // Water: pale at the rim, deeper the farther it is from the shore.
-  wash(ctx, l.shore, [150, 186, 170], rand, { layers: 26, alpha: 0.06, spread: 0.05, edge: 0.9 });
+  wash(ctx, l.shore, t.rim, rand, { layers: 26, alpha: 0.06, spread: 0.05, edge: 0.9 });
+  yield;
   const depths: [number, RGB, number][] = [
-    [70, [104, 156, 160], 0.04],
-    [140, [70, 124, 142], 0.04],
-    [220, [48, 96, 124], 0.035],
+    [70, t.depths[0], 0.04],
+    [140, t.depths[1], 0.04],
+    [220, t.depths[2], 0.035],
   ];
   for (const [min, c, a] of depths) {
     for (let i = 0, n = 0; i < 600 && n < 7; i++) {
@@ -290,6 +267,7 @@ export function paintWater(ctx: CanvasRenderingContext2D, l: Layout) {
       n++;
       const r = Math.max(30 * s, d - min * s * 0.6);
       wash(ctx, ellipse(x, y, r * 1.3, r, 14, gauss(rand) * 0.3), c, rand, { layers: 10, alpha: a, spread: 0.15, edge: 0.1 });
+      yield;
     }
   }
 
@@ -301,12 +279,13 @@ export function paintWater(ctx: CanvasRenderingContext2D, l: Layout) {
     if (d < 6 * s || d > 55 * s) continue;
     n++;
     const r = between(rand, 8, 28) * s;
-    wash(ctx, ellipse(x, y, r, r * between(rand, 0.5, 0.9), 9, rand() * 3), pick(rand, UNDER), rand, {
+    wash(ctx, ellipse(x, y, r, r * between(rand, 0.5, 0.9), 9, rand() * 3), pick(rand, t.under), rand, {
       layers: 8,
       alpha: 0.05,
       spread: 0.3,
       edge: 0.2,
     });
+    yield;
   }
 
   // Sky on the water.
@@ -315,12 +294,31 @@ export function paintWater(ctx: CanvasRenderingContext2D, l: Layout) {
     const y = rand() * h;
     if (shoreDist(l, x, y) < 90 * s) continue;
     n++;
-    wash(ctx, ellipse(x, y, between(rand, 60, 150) * s, between(rand, 5, 13) * s, 12, -0.45 + gauss(rand) * 0.1), [236, 246, 242], rand, {
+    wash(ctx, ellipse(x, y, between(rand, 60, 150) * s, between(rand, 5, 13) * s, 12, -0.45 + gauss(rand) * 0.1), t.sky, rand, {
       layers: 10,
       alpha: 0.07,
       spread: 0.15,
       edge: 0,
     });
+    yield;
+  }
+
+  // Moonlight: a soft glow on the open water with a bright, broken reflection.
+  if (t.moon) {
+    const mx = w * (l.portrait ? 0.62 : 0.74);
+    const my = h * (l.portrait ? 0.3 : 0.28);
+    const glow = ctx.createRadialGradient(mx, my, 0, mx, my, 220 * s);
+    glow.addColorStop(0, `rgba(${t.moon.join(",")},0.16)`);
+    glow.addColorStop(1, `rgba(${t.moon.join(",")},0)`);
+    ctx.fillStyle = glow;
+    ctx.fillRect(mx - 220 * s, my - 220 * s, 440 * s, 440 * s);
+    wash(ctx, ellipse(mx, my, 34 * s, 34 * s, 16), t.moon, rand, { layers: 10, alpha: 0.12, spread: 0.06, edge: 0.6 });
+    for (let i = 0; i < 7; i++) {
+      const y = my + (i - 3) * 13 * s;
+      const half = (52 - Math.abs(i - 3) * 13) * s;
+      wash(ctx, ellipse(mx + gauss(rand) * 10 * s, y, half, 1.8 * s, 10), t.moon, rand, { layers: 5, alpha: 0.08, spread: 0.2, edge: 0 });
+    }
+    yield;
   }
 
   paperTexture(ctx, w, h, rand, 0.35);
@@ -334,7 +332,7 @@ export type SurfaceLayers = Record<"pads" | "rocks" | "plants" | "grass", Canvas
 // Where each plant is rooted. A weight below 1 makes a plant stiffer (the tree).
 export type Roots = { tall: [number, number, number][]; short: [number, number][] };
 
-export function paintSurface({ pads, rocks, plants, grass }: SurfaceLayers, l: Layout): Roots {
+export function* paintSurface({ pads, rocks, plants, grass }: SurfaceLayers, l: Layout, t: Theme): Generator<void, Roots> {
   const roots: Roots = { tall: [], short: [] };
   const rand = seeded(23);
   const { s, w, h } = l;
@@ -354,12 +352,14 @@ export function paintSurface({ pads, rocks, plants, grass }: SurfaceLayers, l: L
     const [bx, by] = edge[Math.floor(((k + rand() * 0.6) / clusters) * edge.length) % edge.length];
     const n = 2 + Math.floor(rand() * 3);
     for (let i = 0; i < n; i++) {
-      rock(rocks, bx + gauss(rand) * 24 * s, by + gauss(rand) * 20 * s, between(rand, 14, 42) * s, rand);
+      rock(rocks, bx + gauss(rand) * 24 * s, by + gauss(rand) * 20 * s, between(rand, 14, 42) * s, rand, t);
+      yield;
     }
     if (rand() < 0.75) {
       const [rx, ry] = pick(rand, edge);
-      reeds(plants, rx, ry, s, rand);
+      reeds(plants, rx, ry, s, rand, t);
       roots.tall.push([rx, ry, 1]);
+      yield;
     }
   }
 
@@ -367,44 +367,67 @@ export function paintSurface({ pads, rocks, plants, grass }: SurfaceLayers, l: L
   for (let k = 0; k < (l.portrait ? 4 : 7); k++) {
     const p = onLand();
     if (p) {
-      leafy(plants, p[0], p[1], s, rand);
+      leafy(plants, p[0], p[1], s, rand, t);
       roots.tall.push([p[0], p[1], 0.8]);
+      yield;
     }
   }
   for (let k = 0; k < (l.portrait ? 7 : 14); k++) {
     const p = onLand();
     if (p) {
-      flowers(grass, p[0], p[1], s, rand);
+      flowers(grass, p[0], p[1], s, rand, t);
       roots.short.push(p);
+      yield;
     }
   }
   for (let k = 0; k < 70; k++) {
     const p = onLand();
     if (p) {
-      tuft(grass, p[0], p[1], s, rand);
+      tuft(grass, p[0], p[1], s, rand, t);
       roots.short.push(p);
+      yield;
     }
   }
   for (let k = 0; k < 30; k++) {
     const [x, y] = pick(rand, edge);
-    tuft(grass, x, y, s, rand);
+    tuft(grass, x, y, s, rand, t);
     roots.short.push([x, y]);
+    yield;
   }
 
-  for (const p of l.pads) pad(pads, p, s, rand);
-  canopy(plants, l, rand, [0, 0]);
+  for (const p of l.pads) {
+    pad(pads, p, s, rand, t);
+    yield;
+  }
+  yield* canopy(plants, l, rand, [0, 0], t);
   roots.tall.push([0, 0, 0.35]);
+  if (t.lantern) lantern(rocks, edge, l, rand);
+  yield;
   paperTexture(rocks, w, h, rand, 0.18);
   return roots;
 }
 
-function flowers(ctx: CanvasRenderingContext2D, x: number, y: number, s: number, rand: Rand) {
-  const c = pick(rand, [
-    [248, 244, 234],
-    [240, 204, 92],
-    [196, 160, 214],
-    [236, 150, 140],
-  ] as const);
+// A paper lantern on the bank, with its warm light falling around it.
+function lantern(ctx: CanvasRenderingContext2D, edge: Pt[], l: Layout, rand: Rand) {
+  const { s } = l;
+  const [x, y] = edge
+    .filter(([ex, ey]) => ex > 0 && ey > 0 && ex < l.w && ey < l.h && !(ex < l.panel.x + l.panel.w && ey > l.panel.y))
+    .sort((a, b) => a[1] - b[1])[0] ?? [l.w * 0.4, l.h * 0.2];
+  const lx = x - 30 * s;
+  const ly = y - 26 * s;
+  const glow = ctx.createRadialGradient(lx, ly, 0, lx, ly, 200 * s);
+  glow.addColorStop(0, "rgba(255,196,110,0.34)");
+  glow.addColorStop(0.35, "rgba(255,180,90,0.12)");
+  glow.addColorStop(1, "rgba(255,170,80,0)");
+  ctx.fillStyle = glow;
+  ctx.fillRect(lx - 200 * s, ly - 200 * s, 400 * s, 400 * s);
+  wash(ctx, ellipse(lx, ly, 9 * s, 11 * s, 12), [255, 214, 140], rand, { layers: 10, alpha: 0.3, spread: 0.06, edge: 0.4 });
+  wash(ctx, ellipse(lx, ly, 4 * s, 5 * s, 10), [255, 244, 210], rand, { layers: 6, alpha: 0.4, spread: 0.1, edge: 0 });
+  brush(ctx, [[lx - 8 * s, ly - 12 * s], [lx + 8 * s, ly - 12 * s]], 2.4 * s, [50, 36, 28], rand, { alpha: 0.8, layers: 1, start: 1 });
+}
+
+function flowers(ctx: CanvasRenderingContext2D, x: number, y: number, s: number, rand: Rand, t: Theme) {
+  const c = pick(rand, t.flowers);
   const n = 5 + Math.floor(rand() * 6);
   for (let i = 0; i < n; i++) {
     const r = between(rand, 2.5, 5) * s;
@@ -414,10 +437,10 @@ function flowers(ctx: CanvasRenderingContext2D, x: number, y: number, s: number,
   }
 }
 
-function rock(ctx: CanvasRenderingContext2D, x: number, y: number, r: number, rand: Rand) {
+function rock(ctx: CanvasRenderingContext2D, x: number, y: number, r: number, rand: Rand, t: Theme) {
   const shape = ellipse(x, y, r, r * between(rand, 0.65, 0.9), 9, rand() * Math.PI);
-  wash(ctx, shift(shape, r * 0.25, r * 0.32), SHADOW, rand, { layers: 8, alpha: 0.05, spread: 0.2, edge: 0 });
-  const c = pick(rand, ROCK);
+  wash(ctx, shift(shape, r * 0.25, r * 0.32), t.shadow, rand, { layers: 8, alpha: 0.05, spread: 0.2, edge: 0 });
+  const c = pick(rand, t.rock);
   wash(ctx, shape, c, rand, { layers: 16, alpha: 0.08, spread: 0.18, edge: 0.6, grain: 0.01 });
   wash(ctx, ellipse(x + r * 0.22, y + r * 0.22, r * 0.7, r * 0.5, 9, rand() * 3), shade(c, 0.75), rand, {
     layers: 8,
@@ -425,14 +448,14 @@ function rock(ctx: CanvasRenderingContext2D, x: number, y: number, r: number, ra
     spread: 0.2,
     edge: 0,
   });
-  wash(ctx, ellipse(x - r * 0.28, y - r * 0.3, r * 0.45, r * 0.3, 9, -0.6), [238, 234, 224], rand, {
+  wash(ctx, ellipse(x - r * 0.28, y - r * 0.3, r * 0.45, r * 0.3, 9, -0.6), t.rockHi, rand, {
     layers: 8,
     alpha: 0.07,
     spread: 0.2,
     edge: 0,
   });
   if (rand() < 0.4) {
-    wash(ctx, ellipse(x - r * 0.1, y - r * 0.35, r * 0.35, r * 0.2, 9), [110, 140, 80], rand, {
+    wash(ctx, ellipse(x - r * 0.1, y - r * 0.35, r * 0.35, r * 0.2, 9), t.moss, rand, {
       layers: 6,
       alpha: 0.07,
       spread: 0.3,
@@ -441,7 +464,7 @@ function rock(ctx: CanvasRenderingContext2D, x: number, y: number, r: number, ra
   }
 }
 
-function reeds(ctx: CanvasRenderingContext2D, x: number, y: number, s: number, rand: Rand) {
+function reeds(ctx: CanvasRenderingContext2D, x: number, y: number, s: number, rand: Rand, t: Theme) {
   const n = 7 + Math.floor(rand() * 8);
   const lean = rand() * Math.PI * 2;
   for (let i = 0; i < n; i++) {
@@ -451,13 +474,13 @@ function reeds(ctx: CanvasRenderingContext2D, x: number, y: number, s: number, r
     const end: Pt = [x + Math.cos(a) * len, y + Math.sin(a) * len];
     const b = a + gauss(rand) * 0.3;
     const mid: Pt = [x + Math.cos(b) * len * 0.5, y + Math.sin(b) * len * 0.5];
-    brush(ctx, quad([x, y], mid, end), between(rand, 2.5, 4.5) * s, pick(rand, REED), rand, {
+    brush(ctx, quad([x, y], mid, end), between(rand, 2.5, 4.5) * s, pick(rand, t.reed), rand, {
       alpha: 0.35,
       layers: 3,
       start: 0.8,
     });
     if (rand() < 0.25) {
-      wash(ctx, ellipse(x + Math.cos(a) * len * 0.8, y + Math.sin(a) * len * 0.8, 7 * s, 2.6 * s, 8, a), [120, 80, 50], rand, {
+      wash(ctx, ellipse(x + Math.cos(a) * len * 0.8, y + Math.sin(a) * len * 0.8, 7 * s, 2.6 * s, 8, a), t.cattail, rand, {
         layers: 6,
         alpha: 0.2,
         spread: 0.1,
@@ -467,13 +490,13 @@ function reeds(ctx: CanvasRenderingContext2D, x: number, y: number, s: number, r
   }
 }
 
-function leafy(ctx: CanvasRenderingContext2D, x: number, y: number, s: number, rand: Rand) {
+function leafy(ctx: CanvasRenderingContext2D, x: number, y: number, s: number, rand: Rand, t: Theme) {
   const n = 7 + Math.floor(rand() * 4);
   const turn = rand() * Math.PI * 2;
   for (let i = 0; i < n; i++) {
     const a = turn + (i / n) * Math.PI * 2 + gauss(rand) * 0.15;
     const len = between(rand, 40, 75) * s;
-    const c = pick(rand, LEAFY);
+    const c = pick(rand, t.leafy);
     wash(ctx, leaf(x, y, len, len * 0.42, a), c, rand, { layers: 10, alpha: 0.08, spread: 0.08, edge: 0.7 });
     brush(ctx, [[x, y], [x + Math.cos(a) * len * 0.85, y + Math.sin(a) * len * 0.85]], 1.6 * s, shade(c, 1.35), rand, {
       alpha: 0.3,
@@ -484,10 +507,10 @@ function leafy(ctx: CanvasRenderingContext2D, x: number, y: number, s: number, r
 }
 
 // Seen from above, a tuft of grass is a small starburst of blades around its root.
-function tuft(ctx: CanvasRenderingContext2D, x: number, y: number, s: number, rand: Rand) {
+function tuft(ctx: CanvasRenderingContext2D, x: number, y: number, s: number, rand: Rand, t: Theme) {
   const n = 7 + Math.floor(rand() * 6);
   const turn = rand() * Math.PI * 2;
-  const c = pick(rand, REED);
+  const c = pick(rand, t.reed);
   wash(ctx, ellipse(x, y, 3.5 * s, 3.5 * s, 7), shade(c, 0.7), rand, { layers: 4, alpha: 0.25, spread: 0.2, edge: 0 });
   for (let i = 0; i < n; i++) {
     const a = turn + (i / n) * Math.PI * 2 + gauss(rand) * 0.25;
@@ -502,7 +525,7 @@ function tuft(ctx: CanvasRenderingContext2D, x: number, y: number, s: number, ra
   }
 }
 
-function pad(ctx: CanvasRenderingContext2D, p: Pad, s: number, rand: Rand) {
+function pad(ctx: CanvasRenderingContext2D, p: Pad, s: number, rand: Rand, t: Theme) {
   const { x, y, r, rot } = p;
   const notch = 0.28;
   const shape: Pt[] = [[x, y]];
@@ -510,14 +533,10 @@ function pad(ctx: CanvasRenderingContext2D, p: Pad, s: number, rand: Rand) {
     const a = rot + notch + (i / 20) * (Math.PI * 2 - notch * 2);
     shape.push([x + Math.cos(a) * r, y + Math.sin(a) * r]);
   }
-  wash(ctx, shift(shape, 3 * s, 4 * s), SHADOW, rand, { layers: 6, alpha: 0.06, spread: 0.1, edge: 0 });
-  const c = pick(rand, [
-    [96, 140, 78],
-    [108, 150, 82],
-    [84, 128, 74],
-  ] as const);
+  wash(ctx, shift(shape, 3 * s, 4 * s), t.shadow, rand, { layers: 6, alpha: 0.06, spread: 0.1, edge: 0 });
+  const c = pick(rand, t.pads);
   wash(ctx, shape, c, rand, { layers: 14, alpha: 0.085, spread: 0.08, edge: 0.8, grain: 0.006 });
-  wash(ctx, ellipse(x - r * 0.15, y - r * 0.15, r * 0.5, r * 0.45, 10), [150, 180, 100], rand, {
+  wash(ctx, ellipse(x - r * 0.15, y - r * 0.15, r * 0.5, r * 0.45, 10), t.padHi, rand, {
     layers: 8,
     alpha: 0.05,
     spread: 0.2,
@@ -525,30 +544,30 @@ function pad(ctx: CanvasRenderingContext2D, p: Pad, s: number, rand: Rand) {
   });
   for (let i = 1; i < 8; i++) {
     const a = rot + (i / 8) * Math.PI * 2;
-    brush(ctx, [[x, y], [x + Math.cos(a) * r * 0.85, y + Math.sin(a) * r * 0.85]], 1.3 * s, [190, 210, 150], rand, {
+    brush(ctx, [[x, y], [x + Math.cos(a) * r * 0.85, y + Math.sin(a) * r * 0.85]], 1.3 * s, t.vein, rand, {
       alpha: 0.3,
       layers: 1,
       start: 1,
     });
   }
-  if (p.flower) lotus(ctx, x + r * 0.1, y - r * 0.05, r * 0.72, rand);
+  if (p.flower) lotus(ctx, x + r * 0.1, y - r * 0.05, r * 0.72, rand, t);
 }
 
-function lotus(ctx: CanvasRenderingContext2D, x: number, y: number, r: number, rand: Rand) {
+function lotus(ctx: CanvasRenderingContext2D, x: number, y: number, r: number, rand: Rand, t: Theme) {
   const turn = rand() * Math.PI;
   for (let i = 0; i < 10; i++) {
     const a = turn + (i / 10) * Math.PI * 2;
-    wash(ctx, leaf(x, y, r, r * 0.42, a, 8), [234, 160, 180], rand, { layers: 8, alpha: 0.1, spread: 0.08, edge: 0.7 });
+    wash(ctx, leaf(x, y, r, r * 0.42, a, 8), t.lotus[0], rand, { layers: 8, alpha: 0.1, spread: 0.08, edge: 0.7 });
   }
   for (let i = 0; i < 6; i++) {
     const a = turn + 0.3 + (i / 6) * Math.PI * 2;
-    wash(ctx, leaf(x, y, r * 0.6, r * 0.34, a, 8), [248, 212, 222], rand, { layers: 8, alpha: 0.12, spread: 0.08, edge: 0.5 });
+    wash(ctx, leaf(x, y, r * 0.6, r * 0.34, a, 8), t.lotus[1], rand, { layers: 8, alpha: 0.12, spread: 0.08, edge: 0.5 });
   }
-  wash(ctx, ellipse(x, y, r * 0.16, r * 0.16, 9), [236, 196, 90], rand, { layers: 8, alpha: 0.2, spread: 0.15, edge: 0.5 });
+  wash(ctx, ellipse(x, y, r * 0.16, r * 0.16, 9), t.lotus[2], rand, { layers: 8, alpha: 0.2, spread: 0.15, edge: 0.5 });
 }
 
 // A tree leaning in over one corner, with its shade on the water.
-function canopy(ctx: CanvasRenderingContext2D, l: Layout, rand: Rand, [kx, ky]: Pt) {
+function* canopy(ctx: CanvasRenderingContext2D, l: Layout, rand: Rand, [kx, ky]: Pt, t: Theme): Generator<void, void> {
   const { s } = l;
   const toward = Math.atan2(l.h * 0.6 - ky, l.w * 0.6 - kx);
   const reach = (l.portrait ? 150 : 260) * s;
@@ -558,24 +577,26 @@ function canopy(ctx: CanvasRenderingContext2D, l: Layout, rand: Rand, [kx, ky]: 
     return { x: kx + Math.cos(a) * d, y: ky + Math.sin(a) * d, r: between(rand, 45, 100) * s };
   });
   for (const b of blobs) {
-    wash(ctx, ellipse(b.x + 26 * s, b.y + 34 * s, b.r, b.r * 0.85, 10, rand() * 3), SHADOW, rand, {
+    wash(ctx, ellipse(b.x + 26 * s, b.y + 34 * s, b.r, b.r * 0.85, 10, rand() * 3), t.shadow, rand, {
       layers: 6,
       alpha: 0.035,
       spread: 0.25,
       edge: 0,
     });
+    yield;
   }
   for (const b of blobs) {
-    wash(ctx, ellipse(b.x, b.y, b.r, b.r * 0.85, 10, rand() * 3), pick(rand, CANOPY), rand, {
+    wash(ctx, ellipse(b.x, b.y, b.r, b.r * 0.85, 10, rand() * 3), pick(rand, t.canopy), rand, {
       layers: 14,
       alpha: 0.065,
       spread: 0.28,
       edge: 0.5,
       grain: 0.002,
     });
+    yield;
   }
   for (const b of blobs.slice(0, 7)) {
-    wash(ctx, ellipse(b.x - b.r * 0.3, b.y - b.r * 0.3, b.r * 0.4, b.r * 0.3, 9), [170, 196, 120], rand, {
+    wash(ctx, ellipse(b.x - b.r * 0.3, b.y - b.r * 0.3, b.r * 0.4, b.r * 0.3, 9), t.canopyHi, rand, {
       layers: 6,
       alpha: 0.06,
       spread: 0.25,
