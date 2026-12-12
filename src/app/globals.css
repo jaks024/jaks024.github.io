@@ -115,36 +115,46 @@ button {
   }
 }
 
-/* The opening: a spinner while the pond is painted, shown only if that takes a moment,
-   then a drop of ink-blue water falling into the middle. */
+/* The opening. While the pond is painted, a drop of water gathers in the middle of the
+   paper: a soft watercolor blot that swells a little, with faint rings spreading from it.
+   It shows only if painting takes a moment. Then the drop falls into the pond. */
 .pond-spinner,
 .pond-drop {
   position: absolute;
-  left: -11px;
-  top: -11px;
-  width: 22px;
-  height: 22px;
+  left: -9px;
+  top: -9px;
+  width: 18px;
+  height: 18px;
   border-radius: 9999px;
+  background: radial-gradient(
+    circle at 38% 34%,
+    rgb(236 244 244 / 0.9),
+    rgb(132 172 188 / 0.85) 42%,
+    rgb(84 128 150 / 0.8) 68%,
+    rgb(84 128 150 / 0) 74%
+  );
+  filter: blur(0.4px);
 }
 
 .pond-spinner {
-  border: 2px solid rgb(42 39 35 / 0.45);
-  border-right-color: transparent;
   opacity: 0;
   animation:
-    pond-spin 0.9s linear infinite,
-    pond-appear 0.3s ease-out 0.35s forwards;
+    pond-appear 0.4s ease-out 0.3s forwards,
+    pond-gather 1.6s ease-in-out infinite;
 }
 
-.pond-drop {
-  background: radial-gradient(circle at 35% 35%, rgb(214 232 238), rgb(84 128 150) 55%, rgb(52 86 108));
-  box-shadow: 0 0 0 1px rgb(52 86 108 / 0.25);
+.pond-spinner::before,
+.pond-spinner::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: 9999px;
+  border: 1.5px solid rgb(84 128 150 / 0.35);
+  animation: pond-ring 1.6s ease-out infinite;
 }
 
-@keyframes pond-spin {
-  to {
-    transform: rotate(1turn);
-  }
+.pond-spinner::after {
+  animation-delay: 0.8s;
 }
 
 @keyframes pond-appear {
@@ -153,8 +163,35 @@ button {
   }
 }
 
+@keyframes pond-gather {
+  0%,
+  100% {
+    transform: scale(0.85);
+  }
+  50% {
+    transform: scale(1.08);
+  }
+}
+
+@keyframes pond-ring {
+  from {
+    transform: scale(1);
+    opacity: 1;
+  }
+  to {
+    transform: scale(3.4);
+    opacity: 0;
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
-  .pond-spinner {
-    animation: pond-appear 0.3s ease-out 0.35s forwards;
+  .pond-spinner,
+  .pond-spinner::before,
+  .pond-spinner::after {
+    animation: pond-appear 0.4s ease-out 0.3s forwards;
+  }
+  .pond-spinner::before,
+  .pond-spinner::after {
+    display: none;
   }
 }

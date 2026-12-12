@@ -239,16 +239,16 @@ export function Pond() {
         <canvas ref={glass} aria-hidden className={CANVAS} style={{ display: "none" }} />
         <canvas ref={top} aria-hidden className={CANVAS} style={revealed} />
 
-        {/* The spinner turns while the pond is painted (it shows only if that takes a
-            moment); then the drop falls away from us into the middle of the pond. */}
+        {/* A drop gathers while the pond is painted (it shows only if that takes a
+            moment); then it falls away from us into the middle of the pond. */}
         <div aria-hidden className="pointer-events-none absolute left-1/2 top-1/2 z-20">
           {!ready && <span className="pond-spinner" />}
           {ready && !quick && (
             <motion.span
               className="pond-drop"
-              initial={{ scale: 2.4, opacity: 0 }}
-              animate={{ scale: [2.4, 0.35], opacity: [0, 0.9, 0.9, 0] }}
-              transition={{ duration: DROP, ease: "easeIn", opacity: { duration: DROP, times: [0, 0.2, 0.9, 1] } }}
+              initial={{ scale: 1.9, opacity: 0 }}
+              animate={{ scale: [1.9, 0.4], opacity: [0, 1, 1, 0] }}
+              transition={{ duration: DROP, ease: "easeIn", opacity: { duration: DROP, times: [0, 0.15, 0.9, 1] } }}
             />
           )}
         </div>

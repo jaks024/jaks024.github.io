@@ -409,6 +409,8 @@ export class WaterSurface {
     gl.enable(gl.BLEND);
     gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
     this.retheme({ painting, pads, rocks, plants, grass }, theme, 0);
+    // Draw once now: an empty WebGL canvas is black, and would flash before the first frame.
+    this.frame(0, 0);
   }
 
   // Starts fading in a new look, painted on the given layers, over `fade` seconds. The
