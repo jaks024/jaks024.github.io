@@ -103,12 +103,33 @@ export const branches: Branch[] = [
         detail: "Bachelor of Mathematics, Computational Mathematics, minor in Computing.",
       },
       {
+        date: "2021-09",
+        end: "2021-12",
+        title: "Software Engineering Intern",
+        org: "Bell & Howell",
+        detail: "Built a scriptable software updater in C# that cut remote update time by 48%.",
+      },
+      {
+        date: "2022-05",
+        end: "2022-08",
+        title: "Software Engineering Intern",
+        org: "Geotab",
+        detail: "Built a sync service for 30K+ GO devices and REST endpoints for over-the-air firmware updates.",
+      },
+      {
         date: "2023-01",
         end: "2023-05",
         title: "Software Engineering Intern",
         org: "Castodia (YC W20)",
         detail:
           "Rebuilt the Database Connector end to end for ~44K users. Cut the runtime of ~490K scheduled queries by 23%.",
+      },
+      {
+        date: "2023-09",
+        end: "2023-12",
+        title: "Full Stack Software Engineering Intern",
+        org: "Autodesk",
+        detail: "Built new Project Design cards for the Insight platform with React and TypeScript.",
       },
       {
         date: "2025-08",
