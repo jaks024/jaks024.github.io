@@ -41,8 +41,10 @@ export function About({ open, branch, onShow, onHide, show, treeDelay, textDelay
       >
         <TreeShade />
       </div>
+      {/* Positioned and layered like the shadow, so the text stays above it while it fades:
+          an unpositioned wrapper would drop under the shadow whenever its opacity is below 1. */}
       <div
-        className={`transition-[opacity,visibility] duration-700 ${show ? SHOWN : HIDDEN}`}
+        className={`pointer-events-none absolute inset-0 z-10 transition-[opacity,visibility] duration-700 ${show ? SHOWN : HIDDEN}`}
         style={{ transitionDelay: `${textDelay}s` }}
       >
       <AnimatePresence initial={false}>
