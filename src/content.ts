@@ -19,7 +19,7 @@ export const links = [
 export type PondObject = "brush" | "boat" | "bottle" | "hat";
 
 export type Entry = {
-  date: string;
+  date?: string; // "YYYY-MM"; left out for things with no date, such as hobbies
   end?: string; // "YYYY-MM" or "present"
   when?: string; // overrides the date label
   title: string;
@@ -193,32 +193,17 @@ export const branches: Branch[] = [
     theme: "fall",
     object: "hat",
     title: "Hobbies",
-    summary: "Away from the desk: lifting, climbing, and slowly learning music.",
+    summary: "Away from the desk.",
+    // Hobbies have no dates. The panel shows entries last first, so this list is stored
+    // in reverse of how it reads.
     entries: [
-      {
-        date: "2021-05",
-        title: "Started lifting",
-        detail: "Three days a week, most weeks.",
-        placeholder: true,
-      },
-      {
-        date: "2022-08",
-        title: "First bouldering session",
-        detail: "Fell off a V1 a lot. Came back the next week.",
-        placeholder: true,
-      },
-      {
-        date: "2024-06",
-        title: "Sent a first V5",
-        detail: "Took a whole summer of projecting.",
-        placeholder: true,
-      },
-      {
-        date: "2026-03",
-        title: "Learning guitar",
-        detail: "Chords first, then songs. Piano is next on the list.",
-        placeholder: true,
-      },
+      { title: "learning languages" },
+      { title: "cooking" },
+      { title: "reading" },
+      { title: "working out" },
+      { title: "bouldering" },
+      { title: "gaming" },
+      { title: "art" },
     ],
   },
 ];

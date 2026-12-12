@@ -141,7 +141,7 @@ function Part({ branch }: { branch: Branch }) {
       )}
       <ul className="list-disc space-y-2 pl-5 marker:text-[#c4bcab]">
         {[...branch.entries].reverse().map((e) => (
-          <li key={e.date + e.title}>
+          <li key={(e.date ?? "") + e.title}>
             {e.href ? (
               <a href={e.href} target="_blank" rel="noreferrer" className={LINK}>
                 {e.title}
@@ -149,10 +149,9 @@ function Part({ branch }: { branch: Branch }) {
             ) : (
               e.title
             )}
-            <span className="block text-xs text-[#c4bcab]">
-              {e.org && `${e.org} · `}
-              {when(e)}
-            </span>
+            {(e.org || when(e)) && (
+              <span className="block text-xs text-[#c4bcab]">{[e.org, when(e)].filter(Boolean).join(" · ")}</span>
+            )}
           </li>
         ))}
       </ul>
