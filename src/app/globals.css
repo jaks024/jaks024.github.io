@@ -12,15 +12,14 @@
   --color-paper: var(--paper);
   --color-ink: var(--ink);
   --color-muted: var(--muted);
-  --font-serif: var(--font-instrument);
-  --font-body: var(--font-garamond);
+  --font-sans: var(--font-inter);
   --font-hand: var(--font-caveat);
 }
 
 body {
   background: var(--paper);
   color: var(--ink);
-  font-family: var(--font-garamond), Georgia, serif;
+  font-family: var(--font-inter), system-ui, sans-serif;
 }
 
 ::selection {

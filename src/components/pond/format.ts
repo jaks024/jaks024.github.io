@@ -10,5 +10,3 @@ const month = (d: string) => {
 // The date label of an entry, such as "Jan 2026 – now".
 export const when = (e: Entry) =>
   e.when ?? (e.end ? `${month(e.date)} – ${e.end === "present" ? "now" : month(e.end)}` : month(e.date));
-
-export const host = (href: string) => new URL(href).host;

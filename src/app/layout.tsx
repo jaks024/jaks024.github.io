@@ -1,19 +1,13 @@
 import type { Metadata } from "next";
-import { Caveat, EB_Garamond, Instrument_Serif } from "next/font/google";
+import { Caveat, Inter } from "next/font/google";
 import "./globals.css";
 
-const serif = Instrument_Serif({
-  variable: "--font-instrument",
-  subsets: ["latin"],
-  weight: "400",
-  style: ["normal", "italic"],
-});
-
-const body = EB_Garamond({
-  variable: "--font-garamond",
+const sans = Inter({
+  variable: "--font-inter",
   subsets: ["latin"],
 });
 
+// Only for my name, handwritten on the note floating in the pond.
 const hand = Caveat({
   variable: "--font-caveat",
   subsets: ["latin"],
@@ -26,7 +20,7 @@ export const metadata: Metadata = {
 
 export default function RootLayout({ children }: LayoutProps<"/">) {
   return (
-    <html lang="en" className={`${serif.variable} ${body.variable} ${hand.variable} h-full antialiased`}>
+    <html lang="en" className={`${sans.variable} ${hand.variable} h-full antialiased`}>
       <body className="h-full overflow-hidden">
         {children}
         <div className="grain" aria-hidden />

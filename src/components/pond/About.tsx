@@ -4,7 +4,7 @@ import Image from "next/image";
 import { AnimatePresence, motion } from "motion/react";
 import { type Branch, links, profile } from "@/content";
 import { EASE_OUT } from "@/lib/motion";
-import { host, when } from "./format";
+import { when } from "./format";
 
 type Props = { open: boolean; branch: Branch | null; onShow: () => void; onHide: () => void };
 
@@ -46,17 +46,17 @@ export function About({ open, branch, onShow, onHide }: Props) {
                 exit={{ opacity: 0, y: -6 }}
                 transition={SWAP}
               >
-                <div className="flex items-end justify-between gap-4">
-                  <h1 className="font-serif text-4xl leading-none sm:text-5xl">{title}</h1>
+                <div className="flex items-center justify-between gap-4">
+                  <h1 className="text-2xl font-semibold tracking-tight">{title}</h1>
                   <button
                     type="button"
                     onClick={onHide}
-                    className="mb-1 shrink-0 cursor-pointer rounded-full border border-[#eee8da]/30 px-3 py-1 font-hand text-lg leading-none transition-colors hover:bg-[#eee8da]/10"
+                    className="shrink-0 cursor-pointer rounded-full border border-[#eee8da]/30 px-3 py-1 text-xs transition-colors hover:bg-[#eee8da]/10"
                   >
-                    show pond
+                    Show pond
                   </button>
                 </div>
-                <div className="about-scroll mt-2 overflow-y-auto pb-2 pr-3 pt-2 text-[15px] leading-relaxed sm:text-base">
+                <div className="about-scroll mt-3 overflow-y-auto pb-2 pr-3 text-sm leading-relaxed">
                   {branch ? <Part branch={branch} /> : <Intro />}
                 </div>
               </motion.div>
@@ -69,38 +69,43 @@ export function About({ open, branch, onShow, onHide }: Props) {
           type="button"
           data-solid
           onClick={onShow}
-          className="absolute bottom-5 left-5 z-10 cursor-pointer rounded-full bg-[rgb(12_24_26/0.82)] px-5 py-2 font-hand text-xl text-[#eee8da] shadow-[0_8px_24px_rgb(12_24_26/0.3)] transition-colors hover:bg-[rgb(12_24_26/0.92)]"
+          className="absolute bottom-5 left-5 z-10 cursor-pointer rounded-full bg-[rgb(12_24_26/0.82)] px-4 py-2 text-sm text-[#eee8da] shadow-[0_8px_24px_rgb(12_24_26/0.3)] transition-colors hover:bg-[rgb(12_24_26/0.92)]"
           initial={{ opacity: 0, y: 10 }}
           animate={{ opacity: 1, y: 0 }}
           exit={{ opacity: 0, y: 10 }}
           transition={FADE}
         >
-          {branch ? branch.title.toLowerCase() : "about me"}
+          {branch ? branch.title : "About me"}
         </motion.button>
       )}
     </AnimatePresence>
   );
 }
 
+const LINK = "underline decoration-[#eee8da]/40 underline-offset-4 transition-colors hover:text-[#f2b9a6]";
+
 function Intro() {
   return (
     <>
-      <p className="italic text-[#d6cebd]">{profile.roles.join(" · ")}</p>
-      <p className="mt-2 text-[#cfc7b5]">{profile.bio}</p>
-      <nav className="mt-3 flex flex-wrap gap-x-4 font-hand text-xl">
+      <ul className="list-disc space-y-1 pl-5 marker:text-[#a9a190]">
+        {profile.roles.map((role) => (
+          <li key={role}>{role}</li>
+        ))}
+      </ul>
+      <nav className="mt-4 flex flex-wrap gap-x-4 gap-y-1">
         {links.map((link) => (
           <a
             key={link.href}
             href={link.href}
             target={link.href.startsWith("mailto:") ? undefined : "_blank"}
             rel="noreferrer"
-            className="underline decoration-[#eee8da]/40 underline-offset-4 transition-colors hover:text-[#f2b9a6]"
+            className={LINK}
           >
             {link.label}
           </a>
         ))}
       </nav>
-      <p className="mt-6 font-hand text-lg text-[#a9a190]">Click the things floating in the pond to see each part of my life.</p>
+      <p className="mt-5 text-xs text-[#a9a190]">Click the things floating in the pond to see more.</p>
     </>
   );
 }
@@ -108,16 +113,8 @@ function Intro() {
 function Part({ branch }: { branch: Branch }) {
   return (
     <>
-      <p className="italic text-[#d6cebd]">{branch.summary}</p>
-      {branch.stats && (
-        <ul className="mt-2 flex flex-wrap gap-x-4 font-hand text-lg text-[#f2b9a6]">
-          {branch.stats.map((stat) => (
-            <li key={stat}>{stat}</li>
-          ))}
-        </ul>
-      )}
       {branch.images && (
-        <ul className="mt-4 grid grid-cols-3 gap-2">
+        <ul className="mb-4 grid grid-cols-3 gap-2">
           {branch.images.map((src) => (
             <li key={src}>
               <a href={src} target="_blank" rel="noreferrer" className="block overflow-hidden rounded-sm">
@@ -133,28 +130,21 @@ function Part({ branch }: { branch: Branch }) {
           ))}
         </ul>
       )}
-      <ol className="mt-5 space-y-3">
+      <ul className="list-disc space-y-1 pl-5 marker:text-[#a9a190]">
         {[...branch.entries].reverse().map((e) => (
           <li key={e.date + e.title}>
-            <p className="font-hand text-base leading-tight text-[#a9a190]">{when(e)}</p>
-            <p className="font-medium">
-              {e.title}
-              {e.org && <span className="font-normal italic text-[#cfc7b5]">, {e.org}</span>}
-            </p>
-            {e.detail && <p className="text-[#cfc7b5]">{e.detail}</p>}
-            {e.href && (
-              <a
-                href={e.href}
-                target="_blank"
-                rel="noreferrer"
-                className="font-hand text-lg underline decoration-[#eee8da]/40 underline-offset-4 hover:text-[#f2b9a6]"
-              >
-                {host(e.href)} ↗
+            {e.href ? (
+              <a href={e.href} target="_blank" rel="noreferrer" className={LINK}>
+                {e.title}
               </a>
+            ) : (
+              e.title
             )}
+            {e.org && <span className="text-[#cfc7b5]">, {e.org}</span>}
+            <span className="ml-2 text-xs text-[#a9a190]">{when(e)}</span>
           </li>
         ))}
-      </ol>
+      </ul>
     </>
   );
 }
