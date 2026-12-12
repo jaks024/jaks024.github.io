@@ -52,6 +52,18 @@ uniform vec2 uCenter; // where the opening's drop lands, in px
 uniform float uReveal; // how far its ripple has spread, in px
 varying vec2 vUv;
 
+// One set of waves washing up the bank, bank px up it from the shore. Returns where
+// the water's edge is now (px up the bank), how wet the sand is here, and how far up
+// the wave is (0 to 1). Each wave runs up fast and back slower, then the sand dries.
+vec3 swash(float bank, float time, float period, float offset, float reach) {
+  float c = fract(time / period + offset);
+  float up = c < 0.3 ? 1.0 - pow(1.0 - c / 0.3, 2.0) : max(0.0, 1.0 - (c - 0.3) / 0.45);
+  float left = 0.3 + 0.45 * (1.0 - clamp(bank / max(reach, 1.0), 0.0, 1.0));
+  float age = fract(c - left) * period;
+  float wet = (1.0 - smoothstep(reach - 2.0, reach + 3.0, bank)) * exp(-age / 1.6);
+  return vec3(reach * up - 1.0, wet, up);
+}
+
 void main() {
   // The opening: a ripple spreads out from where the drop landed and reveals the pond.
   // Its crest bends the picture a little as it passes.
@@ -62,7 +74,8 @@ void main() {
   // A wide, soft edge, like water soaking into paper.
   float shown = 1.0 - smoothstep(-160.0 * uScale, 30.0 * uScale, front);
 
-  // R: tall plant bend, G: grass bend, B: water mask (0 on land).
+  // R: tall plant bend, G: grass bend, B: water mask (0 on land), A: distance from the
+  // shore, -60 px (on land) to 60 px (in the water), the shore at 0.5.
   vec4 field = texture2D(uField, uv);
   float mask = field.b;
   vec2 px = uv * uSize;
@@ -103,10 +116,46 @@ void main() {
     col = paint.rgb + uPaper * (1.0 - paint.a);
   }
 
+  // The shore. Small waves roll in toward it, then wash up the bank as a thin sheet with
+  // a foamy edge and run back, leaving the sand dark and wet; the wet sand dries and fades.
+  // Two sets of waves with different periods, each timed differently along the shore,
+  // so the shore never washes as one line. Where a ripple hits the shore, the water
+  // surges further up the bank there.
+  vec4 rip = texture2D(uRipple, uv);
+  float sd = (field.a - 0.5) * 120.0; // px from the shore at scale 1: + water, - land
+  if (abs(sd) < 59.0) {
+    vec3 sn = texture2D(uNoise, px / (90.0 * uScale) + vec2(uTime * 0.008, 0.0)).rgb;
+    vec3 so = texture2D(uNoise, px / (170.0 * uScale) + 0.43).rgb; // still: timing along the shore
+    float bank = -sd;
+    float bits = smoothstep(0.3, 0.7, texture2D(uNoise, px / (26.0 * uScale) + uTime * 0.02).b);
+
+    // Waves rolling in on the water side, fading as they reach the shore.
+    float roll = exp(-pow((fract(sd / 13.0 + uTime * 0.7 + sn.b * 1.4) - 0.5) * 6.5, 2.0));
+    roll *= (1.0 - smoothstep(8.0, 52.0, sd)) * smoothstep(-2.0, 6.0, sd);
+    col += uLight * roll * 0.12 * (0.4 + 0.6 * bits);
+
+    if (bank > -6.0) {
+      vec3 a = swash(bank, uTime, 5.3, so.r * 3.0 + so.g * 2.0, 5.0 + 12.0 * sn.r);
+      vec3 b = swash(bank, uTime, 7.9, so.b * 3.0 + 0.5, 3.0 + 9.0 * sn.g);
+      // The ripple surge: up the bank at once, back as it fades.
+      float surge = clamp((rip.g * 255.0 - 128.0) / 127.0, 0.0, 1.0) * (1.0 - step(0.5, rip.a));
+      float sEdge = surge * (14.0 + 16.0 * sn.r) - 1.0;
+      float edge = max(max(a.x, b.x), sEdge);
+      float up = max(max(a.z, b.z), surge);
+      float wet = max(max(a.y, b.y), (1.0 - smoothstep(sEdge - 2.0, sEdge + 3.0, bank)) * surge);
+      wet = max(wet, 1.0 - smoothstep(-2.0, 4.0, bank)); // the shore itself stays wet
+      col *= 1.0 - 0.2 * wet * smoothstep(-6.0, 0.0, bank);
+
+      float sheet = (1.0 - smoothstep(edge - 2.0, edge + 1.5, bank)) * smoothstep(-6.0, 0.0, bank);
+      col = mix(col, uLight * 0.55 + col * 0.55, sheet * 0.25);
+      float foam = exp(-pow((bank - edge) / 3.2, 2.0)) * smoothstep(0.0, 0.15, up);
+      col += uLight * foam * 0.22 * (0.35 + 0.65 * bits);
+    }
+  }
+
   // Lily pads bob back and forth downwind. Ripples push each pad as a whole: around each
   // pad, the ripple texture's G and B hold how far it has been pushed, and A marks the
   // area it can move over. This runs on land too, for pads close to the shore.
-  vec4 rip = texture2D(uRipple, uv);
   if (rip.a > 0.0) {
     vec2 drift = texture2D(uNoise, p * 0.08 - uWind * uTime * 0.006).rg * 2.0 - 1.0;
     float bob = sin(uTime * 0.9 + drift.x * 4.0);
@@ -155,6 +204,41 @@ void main() {
 }`;
 
 const CELL = 6; // about this many px per ripple cell
+const SHORE_REACH = 60; // px (at scale 1) either side of the shore that the waves work over
+
+// How far each land cell is from the nearest water cell, in px: a two-pass chamfer
+// distance over the grid. Water cells are 0.
+function landDistance(W: number, H: number, cw: number, ch: number, isWater: (i: number, j: number) => boolean) {
+  const d = new Float32Array(W * H);
+  for (let j = 0; j < H; j++) for (let i = 0; i < W; i++) d[j * W + i] = isWater(i, j) ? 0 : Infinity;
+  const dg = Math.hypot(cw, ch);
+  const relax = (k: number, i: number, j: number, di: number, dj: number, cost: number) => {
+    const ni = i + di;
+    const nj = j + dj;
+    if (ni < 0 || nj < 0 || ni >= W || nj >= H) return;
+    const v = d[nj * W + ni] + cost;
+    if (v < d[k]) d[k] = v;
+  };
+  for (let j = 0; j < H; j++) {
+    for (let i = 0; i < W; i++) {
+      const k = j * W + i;
+      relax(k, i, j, -1, 0, cw);
+      relax(k, i, j, 0, -1, ch);
+      relax(k, i, j, -1, -1, dg);
+      relax(k, i, j, 1, -1, dg);
+    }
+  }
+  for (let j = H - 1; j >= 0; j--) {
+    for (let i = W - 1; i >= 0; i--) {
+      const k = j * W + i;
+      relax(k, i, j, 1, 0, cw);
+      relax(k, i, j, 0, 1, ch);
+      relax(k, i, j, 1, 1, dg);
+      relax(k, i, j, -1, 1, dg);
+    }
+  }
+  return d;
+}
 const STEP = 1 / 30; // the ripples advance at a fixed 30 steps a second
 const DAMP = 0.982;
 const SCALE = 40; // height to byte
@@ -278,6 +362,9 @@ export class WaterSurface {
   private time = 0;
   private born = -1; // the time of the first frame, when the opening starts
   private static opened = false; // the opening plays once, not again after a resize
+  private shore: Int32Array; // cells along the shore
+  private shoreFrom: Int32Array; // the water cell each one reads
+  private surge: Float32Array; // how hard the ripples just hit there, 0 to 1
   private splashed = false;
   private size: [number, number];
   private scale: number;
@@ -375,12 +462,14 @@ export class WaterSurface {
     owner.forEach((n, k) => n >= 0 && owned[n].push(k));
     this.pads = l.pads.map((p, n) => ({ x: p.x, y: p.y, r: p.r, cells: Int32Array.from(owned[n]) }));
     for (const p of this.pads) for (const k of p.cells) this.bytes[k * 4 + 3] = 255;
-    // Land cells hold still. The field packs the two bend fields and the water mask,
-    // which is 0 on land and rises to 1 a little way into the water.
+    // Land cells hold still. The field packs the two bend fields, the water mask, which is
+    // 0 on land and rises to 1 a little way into the water, and in A the distance from the
+    // shore, out into the water and in onto the land, for the waves that wash up on it.
     this.land = new Uint8Array(this.W * this.H);
     const tall = bendField(this.W, this.H, this.cw, this.ch, roots.tall, TALL_REACH * l.s);
     const short = bendField(this.W, this.H, this.cw, this.ch, roots.short.map(([x, y]) => [x, y, 1]), SHORT_REACH * l.s);
     const field = new Uint8Array(this.W * this.H * 4);
+    const inland = landDistance(this.W, this.H, this.cw, this.ch, (i, j) => shoreDist(l, (i + 0.5) * this.cw, (j + 0.5) * this.ch) > 0);
     for (let j = 0; j < this.H; j++) {
       for (let i = 0; i < this.W; i++) {
         const k = j * this.W + i;
@@ -390,9 +479,47 @@ export class WaterSurface {
         field[k * 4] = Math.round(tall[k] * 255);
         field[k * 4 + 1] = Math.round(short[k] * 255);
         field[k * 4 + 2] = Math.round(Math.min(1, d / (16 * l.s)) * 255);
-        field[k * 4 + 3] = 255;
+        // Signed: water out to +REACH, land in to -REACH, the shore at the middle.
+        const signed = d > 0 ? d : -inland[k];
+        field[k * 4 + 3] = Math.round((0.5 + 0.5 * Math.max(-1, Math.min(1, signed / (SHORE_REACH * l.s)))) * 255);
       }
     }
+
+    // The shore band: cells either side of the shore (not under a lily pad) that carry, in
+    // the ripple texture's G, how hard the ripples have just hit the shore there. Each
+    // reads the water a little way out from the shore.
+    const band: number[] = [];
+    const from: number[] = [];
+    const reachOut = 24 * l.s;
+    for (let j = 0; j < this.H; j++) {
+      for (let i = 0; i < this.W; i++) {
+        const k = j * this.W + i;
+        const d = shoreDist(l, (i + 0.5) * this.cw, (j + 0.5) * this.ch);
+        if (this.bytes[k * 4 + 3] === 255 || (d > 0 ? d > 12 * l.s : inland[k] > 32 * l.s)) continue;
+        let best = -1;
+        let bestD = Infinity;
+        for (let dj = -6; dj <= 6; dj++) {
+          for (let di = -6; di <= 6; di++) {
+            const ni = i + di;
+            const nj = j + dj;
+            if (ni < 1 || nj < 1 || ni >= this.W - 1 || nj >= this.H - 1) continue;
+            const nd = shoreDist(l, (ni + 0.5) * this.cw, (nj + 0.5) * this.ch);
+            const far = Math.hypot(di * this.cw, dj * this.ch);
+            if (nd >= 10 * l.s && nd <= reachOut && far < bestD) {
+              bestD = far;
+              best = nj * this.W + ni;
+            }
+          }
+        }
+        if (best >= 0) {
+          band.push(k);
+          from.push(best);
+        }
+      }
+    }
+    this.shore = Int32Array.from(band);
+    this.shoreFrom = Int32Array.from(from);
+    this.surge = new Float32Array(band.length);
 
     gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
     const texture = (unit: number, name: string, repeat = false) => {
@@ -501,6 +628,13 @@ export class WaterSurface {
     this.cur = prev;
     this.dirty = true;
     this.floatPads(STEP);
+    // A ripple that reaches the shore pushes the water up the bank there at once; it
+    // runs back down over a second or two.
+    const fall = Math.exp(-STEP / 1.3);
+    for (let n = 0; n < this.shore.length; n++) {
+      const hit = Math.min(1, (Math.abs(this.cur[this.shoreFrom[n]]) * SCALE) / 28);
+      this.surge[n] = Math.max(hit, this.surge[n] * fall);
+    }
   }
 
   // Where pad `i` has been pushed, in px from its rest, for whatever sits on it.
@@ -561,6 +695,7 @@ export class WaterSurface {
           bytes[k * 4 + 2] = gy;
         }
       });
+      for (let n = 0; n < this.shore.length; n++) bytes[this.shore[n] * 4 + 1] = Math.round(128 + this.surge[n] * 127);
       gl.activeTexture(gl.TEXTURE2);
       gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, this.W, this.H, 0, gl.RGBA, gl.UNSIGNED_BYTE, bytes);
       this.dirty = false;
