@@ -138,26 +138,49 @@ void main() {
     roll *= smoothstep(0.35, 0.75, sw.b); // only in patches
     col += uLight * roll * 0.08;
 
-    if (bank > -6.0) {
-      // A wavy water's edge, not a line along the shore.
+    if (bank > -16.0) {
+      // The waterline moves. It breathes in and out below and above the painted edge,
+      // each wave carries it up the bank, and a ripple that reaches the shore pushes it
+      // further. Where it is above the painted edge, the pond's water covers the sand;
+      // where it has pulled back below it, wet sand shows. A wavy line, not the shore's.
       float wob = (sw.g - 0.5) * 7.0;
       vec3 a = swash(bank + wob, uTime, 5.3, so.r * 3.0 + so.g * 2.0, 5.0 + 12.0 * sn.r);
       vec3 b = swash(bank - wob, uTime, 7.9, so.b * 3.0 + 0.5, 3.0 + 9.0 * sn.g);
-      // The ripple surge: up the bank at once, back as it fades.
       float surge = clamp((rip.g * 255.0 - 128.0) / 127.0, 0.0, 1.0) * (1.0 - step(0.5, rip.a));
       float sEdge = surge * (14.0 + 16.0 * sn.r) - 1.0;
-      float edge = max(max(a.x, b.x), sEdge);
+      float breathe = (4.5 * sin(uTime * 0.33 + so.g * 9.0) - 4.0) * (0.5 + 0.5 * so.b);
+      float edge = max(max(max(a.x, b.x), sEdge), breathe);
       float up = max(max(a.z, b.z), surge);
-      float wet = max(max(a.y, b.y), (1.0 - smoothstep(sEdge - 2.0, sEdge + 3.0, bank)) * surge);
-      wet = max(wet, 1.0 - smoothstep(-2.0, 4.0, bank)); // the shore itself stays wet
-      col *= 1.0 - 0.2 * wet * smoothstep(-6.0, 0.0, bank);
+      float line = bank + wob * 0.5;
+      float cover = 1.0 - smoothstep(edge - 3.0, edge + 3.0, line); // 1 under the water
 
-      // The thin sheet of water on the sand, and a soft, broken line of foam at its edge,
-      // tinted like the water rather than white.
-      float sheet = (1.0 - smoothstep(edge - 4.0, edge + 3.0, bank + wob * 0.5)) * smoothstep(-6.0, 0.0, bank);
-      col = mix(col, col * 0.92 + uLight * 0.1, sheet * 0.5);
-      float foam = exp(-pow((bank + wob * 0.5 - edge) / 5.0, 2.0)) * smoothstep(0.0, 0.2, up);
-      col = mix(col, col * 0.6 + uLight * 0.45, foam * 0.4 * (0.25 + 0.75 * bits));
+      // Which way is the water: the slope of the shore distance.
+      vec2 fx = vec2(uTexel.x, 0.0);
+      vec2 fy = vec2(0.0, uTexel.y);
+      vec2 toWater = vec2(texture2D(uField, uv + fx).a - texture2D(uField, uv - fx).a,
+                          texture2D(uField, uv + fy).a - texture2D(uField, uv - fy).a);
+      toWater /= max(length(toWater), 1e-5);
+      vec2 step1 = toWater * uScale / uSize;
+
+      // Sand the water has left is dark and wet, and dries as the wave runs back.
+      float wet = max(max(a.y, b.y), (1.0 - smoothstep(sEdge - 2.0, sEdge + 3.0, bank)) * surge);
+      wet = max(wet, 1.0 - smoothstep(-2.0, 4.0, bank));
+      if (bank > 0.0) {
+        col *= 1.0 - 0.18 * wet;
+        // The pond's own water, from a little way out, laid over the sand.
+        vec4 w = texture2D(uWater, uv + step1 * (bank + 10.0));
+        vec3 wc = w.rgb + uPaper * (1.0 - w.a);
+        col = mix(col, wc * 0.97 + uLight * 0.04, cover * 0.82);
+      } else {
+        // Pulled back below the painted edge: wet sand from a little way up the bank.
+        vec4 sand = texture2D(uWater, uv - step1 * (-bank + 9.0));
+        vec3 sc = (sand.rgb + uPaper * (1.0 - sand.a)) * 0.8;
+        col = mix(col, sc, (1.0 - cover) * 0.88 * smoothstep(-16.0, -10.0, bank));
+      }
+
+      // A soft, broken line of foam where the water ends, tinted like the water.
+      float foam = exp(-pow((line - edge) / 5.0, 2.0)) * (0.35 + 0.65 * smoothstep(0.0, 0.2, up));
+      col = mix(col, col * 0.6 + uLight * 0.45, foam * 0.32 * (0.25 + 0.75 * bits));
     }
   }
 
