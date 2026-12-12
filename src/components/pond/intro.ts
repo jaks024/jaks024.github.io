@@ -19,4 +19,4 @@ export function rippleReaches(d: number, far: number) {
 }
 
 // How far the ripple must spread to cover a w x h screen, with room for its soft edge.
-export const rippleFar = (w: number, h: number) => Math.hypot(w, h) / 2 + 60;
+export const rippleFar = (w: number, h: number) => Math.hypot(w, h) / 2 + 200;

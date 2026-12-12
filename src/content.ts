@@ -30,7 +30,7 @@ export type Entry = {
 };
 
 // The look the pond takes while a part is open: "day" is also the look for the intro.
-export type PondTheme = "day" | "summer" | "fall" | "night";
+export type PondTheme = "day" | "summer" | "fall" | "night" | "winter";
 
 export type Branch = {
   id: string;
@@ -140,7 +140,7 @@ export const branches: Branch[] = [
   },
   {
     id: "refern",
-    theme: "day",
+    theme: "winter",
     object: "bottle",
     title: "works",
     summary: "Tools for artists. refern organizes references. refdrop takes in commission requests.",

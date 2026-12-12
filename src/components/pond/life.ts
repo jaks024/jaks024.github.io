@@ -267,6 +267,21 @@ const FALL_COLORS: RGB[] = [
 ];
 
 type Firefly = { x: number; y: number; a: number; phase: number; speed: number };
+// A snowflake drifts across, seen from above: it fades in as it falls into view and out
+// as it lands, after `life` seconds.
+type Flake = { x: number; y: number; vx: number; vy: number; t: number; life: number; size: number };
+
+// A soft snowflake, painted once.
+function flakeArt(size: number, dpr: number) {
+  const art = sprite(size, size, dpr);
+  const g = art.ctx.createRadialGradient(size / 2, size / 2, 0, size / 2, size / 2, size / 2);
+  g.addColorStop(0, "rgba(255,255,255,1)");
+  g.addColorStop(0.35, "rgba(250,252,255,0.85)");
+  g.addColorStop(1, "rgba(240,246,255,0)");
+  art.ctx.fillStyle = g;
+  art.ctx.fillRect(0, 0, size, size);
+  return art.c;
+}
 
 // The soft glow of a firefly, painted once.
 function glowArt(size: number, dpr: number) {
@@ -300,10 +315,13 @@ export class PondLife {
   private water: WaterSurface | null = null;
   private flies: Firefly[] = [];
   private glow: HTMLCanvasElement;
-  // How much it is night and fall right now; they ease toward their targets.
+  private flakes: Flake[] = [];
+  private flake: HTMLCanvasElement;
+  // How much it is night, fall and winter right now; they ease toward their targets.
   private night = 0;
   private fall = 0;
-  private want = { night: 0, fall: 0 };
+  private snow = 0;
+  private want = { night: 0, fall: 0, snow: 0 };
 
   constructor(
     private l: Layout,
@@ -391,6 +409,27 @@ export class PondLife {
     for (let i = 0; i < (l.portrait ? 12 : 22); i++) {
       this.flies.push({ x: rand() * l.w, y: rand() * l.h, a: rand() * Math.PI * 2, phase: rand() * 10, speed: between(rand, 6, 16) * s });
     }
+
+    this.flake = flakeArt(12 * s, dpr);
+    for (let i = 0; i < (l.portrait ? 40 : 80); i++) {
+      const f = this.newFlake();
+      f.t = rand() * f.life; // already part way through their fall
+      this.flakes.push(f);
+    }
+  }
+
+  private newFlake(): Flake {
+    const { rand, l } = this;
+    const s = l.s;
+    return {
+      x: rand() * l.w,
+      y: rand() * l.h,
+      vx: between(rand, 10, 22) * s,
+      vy: between(rand, 4, 12) * s,
+      t: 0,
+      life: between(rand, 3, 6),
+      size: between(rand, 0.35, 1) * 12 * s,
+    };
   }
 
   start() {
@@ -425,12 +464,14 @@ export class PondLife {
     this.water = water;
   }
 
-  // Fireflies come out at night; extra leaves float in the fall.
+  // Fireflies come out at night; extra leaves float in the fall; in winter snow falls and
+  // the frogs are away.
   setTheme(theme: ThemeId) {
-    this.want = { night: theme === "night" ? 1 : 0, fall: theme === "fall" ? 1 : 0 };
+    this.want = { night: theme === "night" ? 1 : 0, fall: theme === "fall" ? 1 : 0, snow: theme === "winter" ? 1 : 0 };
     if (this.still) {
       this.night = this.want.night;
       this.fall = this.want.fall;
+      this.snow = this.want.snow;
       this.draw();
     }
   }
@@ -453,7 +494,7 @@ export class PondLife {
 
   // A tap on the water: a frog under it hops, otherwise the water ripples and fish dart off.
   tap(x: number, y: number) {
-    const frog = this.frogs.find((f) => !f.hop && Math.hypot(f.x - x, f.y - y) < f.art.F * 0.9);
+    const frog = this.snow < 0.5 && this.frogs.find((f) => !f.hop && Math.hypot(f.x - x, f.y - y) < f.art.F * 0.9);
     if (frog) {
       this.hop(frog);
       return;
@@ -583,7 +624,7 @@ export class PondLife {
       } else {
         // A sitting frog rides its pad.
         [f.x, f.y] = this.padAt(f.pad);
-        if (this.time > f.next) this.hop(f);
+        if (this.time > f.next && this.snow < 0.5) this.hop(f);
       }
     }
 
@@ -609,10 +650,22 @@ export class PondLife {
 
     this.ripples = this.ripples.filter((r) => this.time - r.t < r.life);
 
-    // Night and fall ease in and out over about a second, with the water's crossfade.
-    const ease = Math.min(1, dt * 2.2);
+    // Night, fall and winter ease in and out over about half a second, with the water's
+    // crossfade.
+    const ease = Math.min(1, dt * 4.5);
     this.night += (this.want.night - this.night) * ease;
     this.fall += (this.want.fall - this.fall) * ease;
+    this.snow += (this.want.snow - this.snow) * ease;
+
+    if (this.snow > 0.01) {
+      for (let i = 0; i < this.flakes.length; i++) {
+        const f = this.flakes[i];
+        f.t += dt;
+        f.x += f.vx * dt;
+        f.y += f.vy * dt;
+        if (f.t > f.life) this.flakes[i] = this.newFlake();
+      }
+    }
 
     if (this.night > 0.01) {
       for (const fl of this.flies) {
@@ -762,7 +815,11 @@ export class PondLife {
       if (t.globalAlpha > 0.01) t.drawImage(lf.fc, -lf.size / 2, -lf.size / 2, lf.size, lf.size);
       t.restore();
     }
-    for (const f of this.frogs) this.drawFrog(t, f);
+    if (this.snow < 0.99) {
+      t.globalAlpha = 1 - this.snow;
+      for (const f of this.frogs) this.drawFrog(t, f);
+      t.globalAlpha = 1;
+    }
 
     // At night the frogs and leaves sit in the dark, and fireflies drift over everything.
     if (night > 0.01) {
@@ -777,6 +834,14 @@ export class PondLife {
         if (blink < 0.02) continue;
         t.globalAlpha = night * blink;
         t.drawImage(this.glow, fl.x - g / 2, fl.y - g / 2, g, g);
+      }
+      t.globalAlpha = 1;
+    }
+
+    if (this.snow > 0.01) {
+      for (const f of this.flakes) {
+        t.globalAlpha = this.snow * Math.sin((Math.PI * f.t) / f.life) * 0.9;
+        t.drawImage(this.flake, f.x - f.size / 2, f.y - f.size / 2, f.size, f.size);
       }
       t.globalAlpha = 1;
     }

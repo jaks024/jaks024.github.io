@@ -38,8 +38,9 @@ function subscribe(onChange: () => void) {
 
 const dprOf = () => Math.min(2, window.devicePixelRatio || 1);
 const CANVAS = "pointer-events-none absolute left-0 top-0 opacity-0 transition-opacity duration-1000 group-data-[ready=true]:opacity-100";
-const FADE = 1.4; // seconds the pond takes to change from one theme to the next
-const BUDGET_MS = 9; // painting time per frame while a theme change is painted
+const FADE = 0.6; // seconds the pond takes to change from one theme to the next
+const BUDGET_MS = 9; // painting time per frame while the pond is first painted
+const RETHEME_MS = 24; // and while a theme change is painted, so the change comes quickly
 
 export function Pond() {
   const size = useSyncExternalStore(subscribe, getSize, getServerSize);
@@ -67,6 +68,13 @@ export function Pond() {
   // its ripple reveals the pond; the objects come up as it reaches them, then the tree and
   // the text. With reduced motion everything comes in at once.
   const [ready, setReady] = useState(false);
+  // Whether the gathering drop was on screen by then: the falling drop takes over from it
+  // at the same size, so there is no jump. It shows only after a moment (globals.css).
+  const [gathered, setGathered] = useState(false);
+  const opened = useRef(0);
+  useEffect(() => {
+    opened.current = performance.now();
+  }, []);
   const [quick, setQuick] = useState(false);
   const at = (s: number) => (quick ? 0 : s);
   const far = layout ? rippleFar(layout.w, layout.h) : 0;
@@ -132,9 +140,9 @@ export function Pond() {
     let pond: PondLife | null = null;
     let surface: WaterSurface | null = null;
     // Paints a theme a slice per frame, so the page never freezes while the pond is painted.
-    const sliced = <T,>(job: Generator<void, T>, done: (value: T) => void) => {
+    const sliced = <T,>(job: Generator<void, T>, done: (value: T) => void, budget = BUDGET_MS) => {
       const slice = () => {
-        const end = performance.now() + BUDGET_MS;
+        const end = performance.now() + budget;
         while (performance.now() < end) {
           const r = job.next();
           if (r.done) return done(r.value);
@@ -169,6 +177,7 @@ export function Pond() {
         pond.start();
         box.current!.dataset.ready = "true";
         setQuick(still);
+        setGathered(performance.now() - opened.current > 450);
         setReady(true);
         retheme.current?.(themeNow.current); // in case an object was opened while painting
       });
@@ -198,7 +207,7 @@ export function Pond() {
         show(t);
         return;
       }
-      sliced(job, () => void pourIn(t));
+      sliced(job, () => void pourIn(t), RETHEME_MS);
     };
 
     return () => {
@@ -246,9 +255,13 @@ export function Pond() {
           {ready && !quick && (
             <motion.span
               className="pond-drop"
-              initial={{ scale: 1.9, opacity: 0 }}
-              animate={{ scale: [1.9, 0.4], opacity: [0, 1, 1, 0] }}
-              transition={{ duration: DROP, ease: "easeIn", opacity: { duration: DROP, times: [0, 0.15, 0.9, 1] } }}
+              initial={{ scale: 1, opacity: gathered ? 1 : 0 }}
+              animate={{ scale: [1, 0.4], opacity: gathered ? [1, 1, 0] : [0, 1, 1, 0] }}
+              transition={{
+                duration: DROP,
+                ease: "easeIn",
+                opacity: { duration: DROP, times: gathered ? [0, 0.9, 1] : [0, 0.15, 0.9, 1] },
+              }}
             />
           )}
         </div>
@@ -351,7 +364,7 @@ function Floater({ kind, ariaLabel, index, show, delay, x, y, size, dim, onNear,
       onPointerEnter={onNear}
       onFocus={onNear}
       aria-label={ariaLabel}
-      className="group/obj absolute cursor-pointer rounded-full outline-none transition-[filter] duration-[1400ms] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-dashed focus-visible:outline-[rgb(42_39_35/0.6)]"
+      className="group/obj absolute cursor-pointer rounded-full outline-none transition-[filter] duration-[600ms] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-dashed focus-visible:outline-[rgb(42_39_35/0.6)]"
       style={{ left: x - size / 2, top: y - size / 2, width: size, height: size, filter: dim }}
       initial={{ opacity: 0, scale: 0.7 }}
       animate={show ? { opacity: 1, scale: 1 } : { opacity: 0, scale: 0.7 }}

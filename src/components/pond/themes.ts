@@ -318,4 +318,81 @@ const night: Theme = {
   clouds: 0,
 };
 
-export const THEMES: Record<ThemeId, Theme> = { day, summer, fall, night };
+// Winter: snow on the banks and the tree, ice along the shore, ice floes where the lily
+// pads were, and cold, dark water. The frogs are asleep and snow falls.
+const winter: Theme = {
+  ...day,
+  id: "winter",
+  paper: [240, 242, 243],
+  land: [
+    [236, 238, 240],
+    [224, 229, 234],
+    [212, 219, 226],
+    [244, 244, 244],
+    [200, 202, 200],
+  ],
+  under: [
+    [96, 112, 120],
+    [110, 120, 124],
+    [124, 128, 128],
+    [88, 104, 112],
+  ],
+  rock: [
+    [132, 136, 142],
+    [118, 124, 130],
+    [146, 148, 152],
+    [108, 112, 118],
+  ],
+  rockHi: [252, 252, 252],
+  moss: [176, 182, 178],
+  reed: [
+    [168, 150, 112],
+    [150, 134, 100],
+    [182, 166, 128],
+    [136, 122, 94],
+  ],
+  cattail: [96, 74, 56],
+  leafy: [
+    [118, 138, 128],
+    [206, 214, 218],
+    [96, 116, 108],
+  ],
+  canopy: [
+    [150, 142, 134],
+    [216, 222, 228],
+    [124, 116, 110],
+    [238, 240, 242],
+  ],
+  canopyHi: [255, 255, 255],
+  shadow: [40, 56, 74],
+  rim: [214, 228, 234],
+  depths: [
+    [120, 150, 166],
+    [86, 118, 140],
+    [60, 88, 114],
+  ],
+  pads: [
+    [222, 232, 238],
+    [208, 222, 230],
+    [232, 238, 242],
+  ],
+  padHi: [250, 252, 252],
+  vein: [190, 206, 216],
+  lotus: [
+    [242, 245, 248],
+    [252, 252, 252],
+    [218, 226, 232],
+  ],
+  flowers: [
+    [238, 240, 242],
+    [222, 228, 234],
+    [204, 210, 218],
+    [236, 236, 236],
+  ],
+  fish: [220, 228, 240],
+  light: [236, 244, 255],
+  sheen: 0.6,
+  clouds: 1.3,
+};
+
+export const THEMES: Record<ThemeId, Theme> = { day, summer, fall, night, winter };

@@ -57,9 +57,10 @@ void main() {
   // Its crest bends the picture a little as it passes.
   vec2 fromDrop = vUv * uSize - uCenter;
   float front = length(fromDrop) - uReveal;
-  float crest = exp(-front * front / (260.0 * uScale * uScale));
+  float crest = exp(-front * front / (1800.0 * uScale * uScale));
   vec2 uv = vUv - normalize(fromDrop + 0.001) * crest * 7.0 * uScale / uSize;
-  float shown = 1.0 - smoothstep(-10.0 * uScale, 0.0, front);
+  // A wide, soft edge, like water soaking into paper.
+  float shown = 1.0 - smoothstep(-160.0 * uScale, 30.0 * uScale, front);
 
   // R: tall plant bend, G: grass bend, B: water mask (0 on land).
   vec4 field = texture2D(uField, uv);
@@ -143,7 +144,7 @@ void main() {
   float shade = min(1.0, smoothstep(clear, clear + 0.1, cloud) * uClouds);
   col *= mix(vec3(1.0), vec3(0.66, 0.71, 0.82), shade * 0.9);
 
-  col = mix(uPaper, col, shown) + uLight * crest * 0.1;
+  col = mix(uPaper, col, shown) + uLight * crest * 0.05;
   gl_FragColor = vec4(col, uAlpha);
 }`;
 
