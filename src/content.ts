@@ -31,7 +31,6 @@ export type Entry = {
 
 export type Branch = {
   id: string;
-  label: string; // handwritten next to the object
   object: PondObject;
   title: string;
   summary: string;
@@ -43,7 +42,6 @@ export type Branch = {
 export const branches: Branch[] = [
   {
     id: "art",
-    label: "art",
     object: "brush",
     title: "Art",
     summary: "Drawing since 2019. Character illustration, fan art and commissions.",
@@ -87,7 +85,6 @@ export const branches: Branch[] = [
   },
   {
     id: "work",
-    label: "work",
     object: "boat",
     title: "Professional work",
     summary: "Software engineering, from Waterloo math to growth teams in fintech.",
@@ -127,7 +124,6 @@ export const branches: Branch[] = [
   },
   {
     id: "refern",
-    label: "refern & refdrop",
     object: "bottle",
     title: "refern & refdrop",
     summary: "Tools for artists. refern organizes references. refdrop takes in commission requests.",
@@ -166,7 +162,6 @@ export const branches: Branch[] = [
   },
   {
     id: "hobby",
-    label: "hobbies",
     object: "hat",
     title: "Hobbies",
     summary: "Away from the desk: lifting, climbing, and slowly learning music.",

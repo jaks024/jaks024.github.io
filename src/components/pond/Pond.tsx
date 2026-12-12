@@ -49,7 +49,9 @@ export function Pond() {
   const box = useRef<HTMLDivElement>(null);
   const water = useRef<HTMLCanvasElement>(null);
   const under = useRef<HTMLCanvasElement>(null);
-  const surface = useRef<HTMLCanvasElement>(null);
+  const pads = useRef<HTMLCanvasElement>(null);
+  const rocks = useRef<HTMLCanvasElement>(null);
+  const plants = useRef<HTMLCanvasElement>(null);
   const top = useRef<HTMLCanvasElement>(null);
   const glass = useRef<HTMLCanvasElement>(null);
   const life = useRef<PondLife | null>(null);
@@ -70,20 +72,27 @@ export function Pond() {
       return ctx;
     };
     paintWater(prep(water.current!), layout);
-    paintSurface(prep(surface.current!), layout);
+    paintSurface({ pads: prep(pads.current!), rocks: prep(rocks.current!), plants: prep(plants.current!) }, layout);
     const still = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
     const pond = new PondLife(layout, prep(under.current!), prep(top.current!), dpr, still);
     life.current = pond;
 
-    // The WebGL water shows the painting and the fish through moving water. The 2D
-    // canvases stay as its sources, and come back if WebGL is missing or lost.
+    // The WebGL water shows the painting and the fish through moving water, with the
+    // pads and plants moving in the wind. The 2D canvases stay as its sources, and come
+    // back if WebGL is missing or lost.
     const gl = glass.current!;
+    const sources = {
+      painting: water.current!,
+      life: under.current!,
+      pads: pads.current!,
+      rocks: rocks.current!,
+      plants: plants.current!,
+    };
     const flat = (on: boolean) => {
-      water.current!.style.visibility = on ? "" : "hidden";
-      under.current!.style.visibility = on ? "" : "hidden";
+      for (const c of Object.values(sources)) c.style.visibility = on ? "" : "hidden";
       gl.style.display = on ? "none" : "";
     };
-    const surfaceGL = still ? null : WaterSurface.create(gl, layout, water.current!, under.current!, dpr);
+    const surfaceGL = still ? null : WaterSurface.create(gl, layout, sources, dpr);
     flat(!surfaceGL);
     pond.attach(surfaceGL);
     const onLost = () => {
@@ -134,14 +143,15 @@ export function Pond() {
       >
         <canvas ref={water} aria-hidden className={CANVAS} />
         <canvas ref={under} aria-hidden className={CANVAS} />
+        <canvas ref={pads} aria-hidden className={CANVAS} />
+        <canvas ref={rocks} aria-hidden className={CANVAS} />
+        <canvas ref={plants} aria-hidden className={CANVAS} />
         <canvas ref={glass} aria-hidden className={CANVAS} style={{ display: "none" }} />
-        <canvas ref={surface} aria-hidden className={CANVAS} />
         <canvas ref={top} aria-hidden className={CANVAS} />
 
         {layout && (
           <Floater
             kind="note"
-            label="about me"
             ariaLabel={`About ${profile.name}`}
             index={0}
             x={layout.note.x}
@@ -164,7 +174,6 @@ export function Pond() {
             <Floater
               key={b.id}
               kind={b.object}
-              label={b.label}
               ariaLabel={`Open ${b.title}`}
               index={i + 1}
               x={layout.spots[i].x}
@@ -197,7 +206,6 @@ export function Pond() {
 
 type FloaterProps = {
   kind: PondObject | "note";
-  label: string;
   ariaLabel: string;
   index: number;
   x: number;
@@ -209,7 +217,7 @@ type FloaterProps = {
 };
 
 // One object bobbing on the water. Hovering stirs the water; clicking opens its sheet.
-function Floater({ kind, label, ariaLabel, index, x, y, size, onNear, onOpen, children }: FloaterProps) {
+function Floater({ kind, ariaLabel, index, x, y, size, onNear, onOpen, children }: FloaterProps) {
   const art = useRef<HTMLCanvasElement>(null);
 
   useEffect(() => {
@@ -248,9 +256,6 @@ function Floater({ kind, label, ariaLabel, index, x, y, size, onNear, onOpen, ch
           {children}
         </span>
       </motion.span>
-      <span className="hand-label absolute left-1/2 top-[88%] -translate-x-1/2 whitespace-nowrap font-hand text-xl leading-none text-ink sm:text-2xl transition-transform duration-300 group-hover/obj:-translate-y-0.5">
-        {label}
-      </span>
     </motion.button>
   );
 }

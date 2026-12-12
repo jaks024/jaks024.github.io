@@ -66,13 +66,6 @@ body {
   scrollbar-color: rgb(238 232 218 / 0.25) transparent;
 }
 
-/* Handwritten labels on the water: a soft paper-colored halo keeps them legible. */
-.hand-label {
-  text-shadow:
-    0 0 6px rgb(243 238 227 / 0.95),
-    0 0 12px rgb(243 238 227 / 0.7);
-}
-
 /* Film grain over the whole page. A noise tile jitters a few times a second,
    like grain changing from frame to frame. It never takes pointer events. */
 :root {

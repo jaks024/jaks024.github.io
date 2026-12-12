@@ -5,6 +5,8 @@ import { seeded } from "./paint";
 // textures and bends them with a height field: wind from a tiling noise texture, plus a
 // ripple simulation (the 2D wave equation on a coarse grid) that clicks, fish and frogs
 // disturb. Slopes facing the light are brightened, so the waves read as light on water.
+// On top it lays the lily pads (drifting and riding the ripples), the rocks, and the
+// plants (bending in the same wind).
 
 const VERT = `
 attribute vec2 aPos;
@@ -25,7 +27,11 @@ uniform sampler2D uLife;
 uniform sampler2D uRipple;
 uniform sampler2D uNoise;
 uniform sampler2D uMask;
+uniform sampler2D uPads;
+uniform sampler2D uRocks;
+uniform sampler2D uPlants;
 uniform vec2 uSize;
+uniform float uScale;
 uniform vec2 uTexel;
 uniform float uTime;
 uniform vec2 uWind;
@@ -42,6 +48,7 @@ void main() {
   float u = texture2D(uRipple, uv - vec2(0.0, uTexel.y)).r;
   float d = texture2D(uRipple, uv + vec2(0.0, uTexel.y)).r;
   vec2 g = vec2(r - l, d - u) * 14.0;
+  vec2 rippleSlope = g * mask;
 
   // Wind: two layers of small waves running downwind, stronger inside drifting gusts.
   vec2 p = uv * uSize / 240.0;
@@ -63,6 +70,26 @@ void main() {
 
   float lit = dot(g, vec2(-0.6, -0.8));
   col += vec3(0.95, 1.0, 1.0) * (lit * 0.09 + smoothstep(0.2, 0.6, lit) * 0.14) * mask;
+
+  // Lily pads drift a little downwind and ride the ripples.
+  vec2 drift = texture2D(uNoise, p * 0.08 - uWind * uTime * 0.006).rg * 2.0 - 1.0;
+  vec2 padOff = (drift * 2.5 + uWind * gust * 1.5) * uScale + rippleSlope * 6.0;
+  vec4 pads = texture2D(uPads, uv - padOff / uSize);
+  col = col * (1.0 - pads.a) + pads.rgb;
+
+  vec4 rocks = texture2D(uRocks, uv);
+  col = col * (1.0 - rocks.a) + rocks.rgb;
+
+  // Plants bend downwind as gusts pass over, and their leaves flutter.
+  vec2 q = uv * uSize / 200.0;
+  float landGust = smoothstep(0.3, 0.85, texture2D(uNoise, q * 0.18 - uWind * uTime * 0.035).b);
+  vec2 bend = texture2D(uNoise, q * 0.45 - uWind * uTime * 0.09).rg * 2.0 - 1.0;
+  vec2 flutter = texture2D(uNoise, q * 2.5 + vec2(uTime * 0.31, -uTime * 0.23)).rg * 2.0 - 1.0;
+  vec2 sway = (uWind * (0.4 + 2.2 * landGust) * (0.6 + 0.4 * bend.x) + bend * (0.6 + landGust)) * uScale
+    + flutter * 0.7 * uScale;
+  vec4 plants = texture2D(uPlants, uv - sway / uSize);
+  col = col * (1.0 - plants.a) + plants.rgb;
+
   gl_FragColor = vec4(col, 1.0);
 }`;
 
@@ -122,7 +149,11 @@ function noiseTexture(size: number) {
   return out;
 }
 
+// The 2D canvases the water is drawn from.
+export type Layers = Record<"painting" | "life" | "pads" | "rocks" | "plants", HTMLCanvasElement>;
+
 export class WaterSurface {
+  private life: HTMLCanvasElement;
   private W: number;
   private H: number;
   private cw: number; // exact cell size, so the grid spans the screen
@@ -140,13 +171,14 @@ export class WaterSurface {
   private uWind: WebGLUniformLocation | null;
 
   // Returns null where WebGL is missing or too small for the painting.
-  static create(canvas: HTMLCanvasElement, l: Layout, painting: HTMLCanvasElement, life: HTMLCanvasElement, dpr: number) {
+  static create(canvas: HTMLCanvasElement, l: Layout, layers: Layers, dpr: number) {
     try {
       const gl = canvas.getContext("webgl", { alpha: false, antialias: false, premultipliedAlpha: false });
       if (!gl) return null;
       const max = gl.getParameter(gl.MAX_TEXTURE_SIZE) as number;
-      if (painting.width > max || painting.height > max) return null;
-      return new WaterSurface(gl, canvas, l, painting, life, dpr);
+      if (layers.painting.width > max || layers.painting.height > max) return null;
+      if ((gl.getParameter(gl.MAX_TEXTURE_IMAGE_UNITS) as number) < 8) return null;
+      return new WaterSurface(gl, canvas, l, layers, dpr);
     } catch {
       return null;
     }
@@ -156,10 +188,10 @@ export class WaterSurface {
     private gl: WebGLRenderingContext,
     canvas: HTMLCanvasElement,
     l: Layout,
-    painting: HTMLCanvasElement,
-    private life: HTMLCanvasElement,
+    { painting, life, pads, rocks, plants }: Layers,
     dpr: number,
   ) {
+    this.life = life;
     canvas.width = Math.round(l.w * dpr);
     canvas.height = Math.round(l.h * dpr);
     canvas.style.width = `${l.w}px`;
@@ -223,10 +255,17 @@ export class WaterSurface {
       gl.uniform1i(gl.getUniformLocation(program, name), unit);
       return t;
     };
-    texture(0, "uWater");
-    gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, true);
-    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, painting);
-    gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
+    // Painted layers are uploaded once, premultiplied, for simple "over" blending.
+    const still = (unit: number, name: string, source: HTMLCanvasElement) => {
+      texture(unit, name);
+      gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, true);
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, source);
+      gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
+    };
+    still(0, "uWater", painting);
+    still(5, "uPads", pads);
+    still(6, "uRocks", rocks);
+    still(7, "uPlants", plants);
     texture(1, "uLife");
     texture(2, "uRipple");
     gl.texImage2D(gl.TEXTURE_2D, 0, gl.LUMINANCE, this.W, this.H, 0, gl.LUMINANCE, gl.UNSIGNED_BYTE, this.bytes);
@@ -236,6 +275,7 @@ export class WaterSurface {
     gl.texImage2D(gl.TEXTURE_2D, 0, gl.LUMINANCE, this.W, this.H, 0, gl.LUMINANCE, gl.UNSIGNED_BYTE, mask);
 
     gl.uniform2f(gl.getUniformLocation(program, "uSize"), l.w, l.h);
+    gl.uniform1f(gl.getUniformLocation(program, "uScale"), l.s);
     gl.uniform2f(gl.getUniformLocation(program, "uTexel"), 1 / this.W, 1 / this.H);
     gl.uniform3f(gl.getUniformLocation(program, "uPaper"), 0xf3 / 255, 0xee / 255, 0xe3 / 255);
     this.uTime = gl.getUniformLocation(program, "uTime");

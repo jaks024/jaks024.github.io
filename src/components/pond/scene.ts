@@ -327,7 +327,11 @@ export function paintWater(ctx: CanvasRenderingContext2D, l: Layout) {
 }
 
 // The surface layer: rocks, plants, lily pads and an overhanging tree. It covers the fish.
-export function paintSurface(ctx: CanvasRenderingContext2D, l: Layout) {
+// What sits on the water and the banks, on three layers that move differently in the
+// wind: lily pads drift, rocks hold still, plants sway.
+export type SurfaceLayers = { pads: CanvasRenderingContext2D; rocks: CanvasRenderingContext2D; plants: CanvasRenderingContext2D };
+
+export function paintSurface({ pads, rocks, plants }: SurfaceLayers, l: Layout) {
   const rand = seeded(23);
   const { s, w, h } = l;
   const edge = l.shore.filter(([x, y]) => x > -30 && y > -30 && x < w + 30 && y < h + 30);
@@ -346,35 +350,35 @@ export function paintSurface(ctx: CanvasRenderingContext2D, l: Layout) {
     const [bx, by] = edge[Math.floor(((k + rand() * 0.6) / clusters) * edge.length) % edge.length];
     const n = 2 + Math.floor(rand() * 3);
     for (let i = 0; i < n; i++) {
-      rock(ctx, bx + gauss(rand) * 24 * s, by + gauss(rand) * 20 * s, between(rand, 14, 42) * s, rand);
+      rock(rocks, bx + gauss(rand) * 24 * s, by + gauss(rand) * 20 * s, between(rand, 14, 42) * s, rand);
     }
     if (rand() < 0.75) {
       const [rx, ry] = pick(rand, edge);
-      reeds(ctx, rx, ry, s, rand);
+      reeds(plants, rx, ry, s, rand);
     }
   }
 
   // The banks: bushes, wildflowers and grass.
   for (let k = 0; k < (l.portrait ? 4 : 7); k++) {
     const p = onLand();
-    if (p) leafy(ctx, p[0], p[1], s, rand);
+    if (p) leafy(plants, p[0], p[1], s, rand);
   }
   for (let k = 0; k < (l.portrait ? 7 : 14); k++) {
     const p = onLand();
-    if (p) flowers(ctx, p[0], p[1], s, rand);
+    if (p) flowers(plants, p[0], p[1], s, rand);
   }
   for (let k = 0; k < 70; k++) {
     const p = onLand();
-    if (p) tuft(ctx, p[0], p[1], s, rand);
+    if (p) tuft(plants, p[0], p[1], s, rand);
   }
   for (let k = 0; k < 30; k++) {
     const [x, y] = pick(rand, edge);
-    tuft(ctx, x, y, s, rand);
+    tuft(plants, x, y, s, rand);
   }
 
-  for (const p of l.pads) pad(ctx, p, s, rand);
-  canopy(ctx, l, rand, [0, 0]);
-  paperTexture(ctx, w, h, rand, 0.18);
+  for (const p of l.pads) pad(pads, p, s, rand);
+  canopy(plants, l, rand, [0, 0]);
+  paperTexture(rocks, w, h, rand, 0.18);
 }
 
 function flowers(ctx: CanvasRenderingContext2D, x: number, y: number, s: number, rand: Rand) {
