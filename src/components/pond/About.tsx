@@ -1,6 +1,7 @@
 "use client";
 
 import Image from "next/image";
+import { useEffect, useState } from "react";
 import { AnimatePresence, motion } from "motion/react";
 import { type Branch, links, profile } from "@/content";
 import { EASE_OUT } from "@/lib/motion";
@@ -11,8 +12,10 @@ type Props = { open: boolean; branch: Branch | null; onShow: () => void; onHide:
 
 const FADE = { duration: 0.35, ease: EASE_OUT };
 const SWAP = { duration: 0.22, ease: EASE_OUT };
-// A quiet text button, like the links: no box, just lighter on hover.
-const QUIET = "cursor-pointer text-xs text-[#c4bcab] underline decoration-[#c4bcab]/30 underline-offset-4 transition-colors hover:text-[#eee8da] hover:decoration-[#eee8da]/60";
+// Links and quiet text buttons are underlined with a bottom border, not a text underline:
+// Safari places text underlines (and their text shadow) differently, so on phones they
+// sat out of line with the text.
+const QUIET = "cursor-pointer border-b border-[#c4bcab]/30 text-xs text-[#c4bcab] transition-colors hover:border-[#eee8da]/60 hover:text-[#eee8da]";
 
 // The panel in the bottom-left corner, in the shadow of a tree. It shows the intro, or the
 // part of my life whose object was clicked in the pond. The shadow always stays; "hide"
@@ -82,7 +85,7 @@ export function About({ open, branch, onShow, onHide }: Props) {
             className="about-text pointer-events-auto absolute bottom-6 left-6 cursor-pointer text-left text-[#eee8da] sm:bottom-8 sm:left-8"
           >
             <span className="block text-base font-semibold tracking-tight">{branch ? branch.title : profile.name}</span>
-            <span className="text-xs text-[#c4bcab] underline decoration-[#c4bcab]/30 underline-offset-4">show</span>
+            <span className="border-b border-[#c4bcab]/30 text-xs text-[#c4bcab]">show</span>
           </button>
         </motion.div>
       )}
@@ -91,51 +94,30 @@ export function About({ open, branch, onShow, onHide }: Props) {
   );
 }
 
-const LINK = "underline decoration-[#eee8da]/40 underline-offset-4 transition-colors hover:text-[#f2b9a6]";
+const LINK = "border-b border-[#eee8da]/40 transition-colors hover:border-[#f2b9a6]/60 hover:text-[#f2b9a6]";
 
 function Intro() {
   return (
     <>
-      <nav className="flex flex-wrap gap-x-4 gap-y-1">
-        {links.map((link) => (
-          <a
-            key={link.href}
-            href={link.href}
-            target={link.href.startsWith("mailto:") ? undefined : "_blank"}
-            rel="noreferrer"
-            className={LINK}
-          >
-            {link.label}
-          </a>
-        ))}
-      </nav>
+      <Links links={links} />
       <p className="mt-4 text-xs text-[#c4bcab]">Click the things floating in the pond to see more.</p>
     </>
   );
 }
 
 function Part({ branch }: { branch: Branch }) {
+  const [open, setOpen] = useState<string | null>(null); // the picture shown whole, if any
   return (
     <>
-      {branch.images && (
-        <ul className="mb-4 grid grid-cols-3 gap-2">
-          {branch.images.map((src) => (
-            <li key={src}>
-              <a href={src} target="_blank" rel="noreferrer" className="block overflow-hidden rounded-sm">
-                {/* A small square thumbnail; the link opens the full picture. */}
-                <Image
-                  src={src.replace("/art/", "/art/thumbs/")}
-                  alt="Illustration by Jackson Ye"
-                  width={160}
-                  height={160}
-                  className="aspect-square w-full object-cover transition-transform duration-300 hover:scale-105"
-                />
-              </a>
-            </li>
-          ))}
-        </ul>
+      {/* Faded out, not removed, while a picture is open, so the panel keeps its height. */}
+      {branch.links && (
+        <div aria-hidden={!!open} className={`transition-opacity duration-200 ${open ? "pointer-events-none opacity-0" : ""}`}>
+          <Links links={branch.links} />
+        </div>
       )}
+      {branch.images && <Gallery images={branch.images} open={open} setOpen={setOpen} />}
       {branch.note && <Note branch={branch} />}
+      {branch.entries.length > 0 && (
       <ul className="space-y-1.5 leading-snug">
         {[...branch.entries].reverse().map((e) => (
           <li key={(e.date ?? "") + e.title}>
@@ -152,6 +134,7 @@ function Part({ branch }: { branch: Branch }) {
           </li>
         ))}
       </ul>
+      )}
     </>
   );
 }
@@ -174,5 +157,93 @@ function Note({ branch }: { branch: Branch }) {
         </>
       )}
     </p>
+  );
+}
+
+function Links({ links }: { links: { label: string; href: string }[] }) {
+  return (
+    <nav className="mb-3 flex flex-wrap gap-x-4 gap-y-1">
+      {links.map((link) => (
+        <a
+          key={link.href}
+          href={link.href}
+          target={link.href.startsWith("mailto:") ? undefined : "_blank"}
+          rel="noreferrer"
+          className={LINK}
+        >
+          {link.label}
+        </a>
+      ))}
+    </nav>
+  );
+}
+
+// The art: a grid of small square prints. Clicking one swaps the grid for the whole
+// picture; "back" (or Escape) brings the grid back.
+type GalleryProps = { images: string[]; open: string | null; setOpen: (src: string | null) => void };
+function Gallery({ images, open, setOpen }: GalleryProps) {
+  useEffect(() => {
+    if (!open) return;
+    const onKey = (e: KeyboardEvent) => e.key === "Escape" && setOpen(null);
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [open, setOpen]);
+  return (
+    // One fixed height for the grid and the open picture, so the panel never changes size.
+    <div className="h-[calc(42dvh-7rem)] sm:h-[calc(min(55dvh,460px)-8.5rem)]">
+    <AnimatePresence mode="wait" initial={false}>
+      {open ? (
+        <motion.figure
+          key="full"
+          className="flex h-full flex-col"
+          initial={{ opacity: 0, scale: 0.96 }}
+          animate={{ opacity: 1, scale: 1 }}
+          exit={{ opacity: 0, scale: 0.97 }}
+          transition={SWAP}
+        >
+          <button type="button" onClick={() => setOpen(null)} className={`self-start ${QUIET}`} autoFocus>
+            back
+          </button>
+          <a href={open} target="_blank" rel="noreferrer" className="mt-2 block min-h-0 flex-1">
+            <Image
+              src={open}
+              alt="Illustration by Jackson Ye"
+              width={1600}
+              height={1600}
+              className="size-full rounded-sm object-contain object-left-top"
+            />
+          </a>
+        </motion.figure>
+      ) : (
+        <motion.ul
+          key="grid"
+          className="about-scroll grid h-full grid-cols-3 content-start gap-2 overflow-y-auto pr-2"
+          initial={{ opacity: 0, scale: 0.98 }}
+          animate={{ opacity: 1, scale: 1 }}
+          exit={{ opacity: 0, scale: 0.98 }}
+          transition={SWAP}
+        >
+          {images.map((src) => (
+            <li key={src}>
+              <button
+                type="button"
+                onClick={() => setOpen(src)}
+                aria-label="Show this picture"
+                className="block w-full cursor-pointer overflow-hidden rounded-sm"
+              >
+                <Image
+                  src={src.replace("/art/", "/art/thumbs/")}
+                  alt="Illustration by Jackson Ye"
+                  width={160}
+                  height={160}
+                  className="aspect-square w-full object-cover transition-transform duration-300 hover:scale-105"
+                />
+              </button>
+            </li>
+          ))}
+        </motion.ul>
+      )}
+    </AnimatePresence>
+    </div>
   );
 }

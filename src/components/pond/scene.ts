@@ -635,62 +635,64 @@ export function paintObject(ctx: CanvasRenderingContext2D, kind: PondObject | "n
     for (const y of [0.09, 0.17]) {
       brush(ctx, [[-0.28 * S, y * S], [0.18 * S, y * S]], 0.012 * S, [150, 140, 125], rand, { alpha: 0.3, layers: 1, start: 1 });
     }
-  } else if (kind === "brush") {
-    ctx.rotate(-0.6);
-    // Paint bleeding into the water from the wet tip.
-    wash(ctx, ellipse(S * 0.34, 0, S * 0.2, S * 0.14, 12), [214, 96, 120], rand, { layers: 14, alpha: 0.035, spread: 0.35, edge: 0.3 });
-    wash(ctx, ellipse(S * 0.4, S * 0.05, S * 0.14, S * 0.1, 12), [90, 110, 190], rand, { layers: 10, alpha: 0.03, spread: 0.35, edge: 0.3 });
-    const rod = (a: number, b: number, w0: number, w1: number): Pt[] => [
-      [a * S, -w0 * S],
-      [b * S, -w1 * S],
-      [b * S, w1 * S],
-      [a * S, w0 * S],
-    ];
-    const handle = rod(-0.42, 0.2, 0.022, 0.03);
-    shadow(handle);
-    wash(ctx, handle, [168, 100, 58], rand, { layers: 12, alpha: 0.14, spread: 0.04, edge: 0.7 });
-    wash(ctx, rod(-0.43, -0.34, 0.022, 0.023), [150, 52, 46], rand, { layers: 8, alpha: 0.16, spread: 0.04, edge: 0.6 });
-    wash(ctx, rod(0.2, 0.27, 0.031, 0.031), [176, 180, 184], rand, { layers: 10, alpha: 0.18, spread: 0.04, edge: 0.8 });
-    const tip: Pt[] = [
-      [0.27 * S, -0.032 * S],
-      [0.36 * S, -0.028 * S],
-      [0.43 * S, 0],
-      [0.36 * S, 0.028 * S],
-      [0.27 * S, 0.032 * S],
-    ];
-    wash(ctx, tip, [70, 52, 42], rand, { layers: 10, alpha: 0.15, spread: 0.06, edge: 0.6 });
-    wash(ctx, [[0.35 * S, -0.028 * S], [0.43 * S, 0], [0.35 * S, 0.028 * S]], [206, 80, 104], rand, {
-      layers: 8,
-      alpha: 0.2,
-      spread: 0.06,
-      edge: 0.5,
+  } else if (kind === "palette") {
+    ctx.rotate(-0.35);
+    // A wooden palette with a thumb hole and dabs of paint, bleeding a little into the water.
+    const notch = Math.PI * 0.93;
+    const board: Pt[] = Array.from({ length: 44 }, (_, i) => {
+      const a = (i / 44) * Math.PI * 2;
+      const d = Math.atan2(Math.sin(a - notch), Math.cos(a - notch));
+      const k = 1 - 0.3 * Math.exp(-(d * d) / 0.06);
+      return [Math.cos(a) * 0.42 * S * k, Math.sin(a) * 0.31 * S * k];
     });
-  } else if (kind === "boat") {
-    ctx.rotate(0.35);
-    const hull: Pt[] = [
-      [-0.42 * S, 0],
-      [-0.26 * S, -0.15 * S],
-      [0.26 * S, -0.15 * S],
-      [0.42 * S, 0],
-      [0.26 * S, 0.15 * S],
-      [-0.26 * S, 0.15 * S],
+    shadow(board);
+    wash(ctx, board, [206, 164, 112], rand, { layers: 14, alpha: 0.13, spread: 0.03, edge: 0.8, grain: 0.03 });
+    brush(ctx, [[-0.2 * S, -0.12 * S], [0.25 * S, -0.16 * S]], 0.01 * S, [170, 124, 76], rand, { alpha: 0.25, layers: 1, start: 1 });
+    brush(ctx, [[-0.1 * S, 0.18 * S], [0.3 * S, 0.1 * S]], 0.01 * S, [170, 124, 76], rand, { alpha: 0.2, layers: 1, start: 1 });
+    const dabs: [number, number, RGB][] = [
+      [0.02, -0.19, [206, 64, 70]],
+      [0.17, -0.17, [236, 184, 64]],
+      [0.29, -0.07, [96, 168, 96]],
+      [0.31, 0.07, [72, 116, 196]],
+      [0.2, 0.17, [140, 92, 176]],
+      [0.03, 0.2, [248, 246, 240]],
     ];
-    shadow(hull);
-    wash(ctx, hull, [248, 244, 233], rand, { layers: 12, alpha: 0.2, spread: 0.03, edge: 1 });
-    wash(ctx, [[-0.26 * S, -0.15 * S], [0.26 * S, -0.15 * S], [0, -0.01 * S]], [222, 216, 198], rand, {
-      layers: 8,
-      alpha: 0.12,
-      spread: 0.03,
-      edge: 0.5,
-    });
-    wash(ctx, [[-0.42 * S, 0], [-0.26 * S, 0.15 * S], [-0.2 * S, 0.02 * S]], [228, 222, 206], rand, {
-      layers: 6,
-      alpha: 0.12,
-      spread: 0.03,
-      edge: 0.3,
-    });
-    brush(ctx, [[-0.3 * S, 0], [0.3 * S, 0]], 0.035 * S, [150, 140, 120], rand, { alpha: 0.35, layers: 2, start: 0.8 });
-    brush(ctx, [[0, -0.01 * S], [-0.1 * S, 0.14 * S]], 0.012 * S, [170, 160, 140], rand, { alpha: 0.3, layers: 1, start: 1 });
+    for (const [x, y, c] of dabs) {
+      wash(ctx, ellipse(x * S, y * S, 0.058 * S, 0.048 * S, 12), c, rand, { layers: 10, alpha: 0.2, spread: 0.12, edge: 0.6 });
+    }
+    wash(ctx, ellipse(0.4 * S, 0.12 * S, 0.12 * S, 0.08 * S, 12), [72, 116, 196], rand, { layers: 10, alpha: 0.03, spread: 0.4, edge: 0.3 });
+    // The thumb hole shows the water through it.
+    ctx.globalCompositeOperation = "destination-out";
+    ctx.beginPath();
+    ctx.ellipse(-0.17 * S, 0.06 * S, 0.055 * S, 0.048 * S, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.globalCompositeOperation = "source-over";
+  } else if (kind === "laptop") {
+    ctx.rotate(0.3);
+    // An open laptop seen from above: the lid tilted back above the keyboard.
+    const box = (x0: number, y0: number, x1: number, y1: number): Pt[] => [
+      [x0 * S, y0 * S],
+      [x1 * S, y0 * S],
+      [x1 * S, y1 * S],
+      [x0 * S, y1 * S],
+    ];
+    shadow(box(-0.38, -0.27, 0.38, 0.29));
+    wash(ctx, box(-0.38, -0.27, 0.38, -0.02), [196, 200, 206], rand, { layers: 12, alpha: 0.2, spread: 0.02, edge: 0.9 });
+    wash(ctx, box(-0.33, -0.235, 0.33, -0.05), [44, 58, 76], rand, { layers: 12, alpha: 0.22, spread: 0.02, edge: 0.7 });
+    const code: [number, number, number, RGB][] = [
+      [-0.28, -0.2, 0.0, [130, 196, 170]],
+      [-0.24, -0.165, 0.12, [232, 196, 120]],
+      [-0.24, -0.13, -0.02, [150, 180, 232]],
+      [-0.28, -0.095, 0.06, [230, 140, 150]],
+    ];
+    for (const [x0, y, x1, c] of code) brush(ctx, [[x0 * S, y * S], [x1 * S, y * S]], 0.014 * S, c, rand, { alpha: 0.5, layers: 1, start: 1 });
+    wash(ctx, box(-0.4, -0.02, 0.4, 0.29), [214, 218, 222], rand, { layers: 12, alpha: 0.22, spread: 0.02, edge: 0.9 });
+    brush(ctx, [[-0.38 * S, -0.02 * S], [0.38 * S, -0.02 * S]], 0.014 * S, [140, 146, 154], rand, { alpha: 0.4, layers: 1, start: 1 });
+    ctx.fillStyle = "rgba(96,104,116,0.5)";
+    for (let r = 0; r < 4; r++) {
+      for (let k = 0; k < 11; k++) ctx.fillRect((-0.32 + k * 0.059) * S, (0.015 + r * 0.04) * S, 0.047 * S, 0.03 * S);
+    }
+    wash(ctx, box(-0.1, 0.19, 0.1, 0.265), [186, 192, 198], rand, { layers: 8, alpha: 0.25, spread: 0.02, edge: 0.6 });
   } else if (kind === "bottle") {
     ctx.rotate(0.5);
     const body = ellipse(-0.04 * S, 0, 0.27 * S, 0.11 * S, 16);

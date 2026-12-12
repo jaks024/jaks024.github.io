@@ -16,7 +16,7 @@ export const links = [
 ];
 
 // The object that floats in the pond for each part of my life.
-export type PondObject = "brush" | "boat" | "bottle" | "hat";
+export type PondObject = "palette" | "laptop" | "bottle" | "hat";
 
 export type Entry = {
   date?: string; // "YYYY-MM"; left out for things with no date, such as hobbies
@@ -40,7 +40,8 @@ export type Branch = {
   summary: string;
   note?: string; // a short line shown above the entries
   noteLink?: { text: string; href: string }; // turns this part of the note into a link
-  images?: string[]; // shown as small prints in the panel
+  links?: { label: string; href: string }[]; // shown under the title
+  images?: string[]; // shown as small prints in the panel; each opens full size
   entries: Entry[];
 };
 
@@ -48,10 +49,22 @@ export const branches: Branch[] = [
   {
     id: "art",
     theme: "night",
-    object: "brush",
+    object: "palette",
     title: "Art",
     summary: "Drawing since 2019. Character illustration, fan art and commissions.",
+    links: [
+      { label: "x", href: "https://x.com/jaks024/" },
+      { label: "instagram", href: "https://www.instagram.com/jaks024/" },
+    ],
     images: [
+      "/art/gu63s-8xaaaq-ae.jpg",
+      "/art/gww20dyweaailns.jpg",
+      "/art/piece-20e1b8b9.jpg",
+      "/art/gvtctvfxaaas7be.jpg",
+      "/art/gpmnt-xwyaatutq.jpg",
+      "/art/piece-2b79e5d0.jpg",
+      "/art/hmzsycnb0aalm1z.jpg",
+      "/art/gp-i-1xwoaafxjr.jpg",
       "/art/gjawfwcwkae7hdp.jpg",
       "/art/miku-nice-boat.jpg",
       "/art/faz1eeiwqaes0hp.jpg",
@@ -62,37 +75,12 @@ export const branches: Branch[] = [
       "/art/4-jan6.jpg",
       "/art/84-comms-chompy-character.jpg",
     ],
-    entries: [
-      {
-        date: "2019-01",
-        when: "2019",
-        title: "Started drawing",
-        detail: "Picked up a pen and a tablet and drew a little every day.",
-      },
-      {
-        date: "2021-03",
-        title: "First commission",
-        detail: "Opened commissions for character illustrations.",
-        placeholder: true,
-      },
-      {
-        date: "2022-10",
-        title: "Halloween series",
-        detail: "A spooky set of illustrations with full backgrounds.",
-        placeholder: true,
-      },
-      {
-        date: "2024-01",
-        title: "84th commission",
-        detail: "Still taking character commissions between everything else.",
-        placeholder: true,
-      },
-    ],
+    entries: [],
   },
   {
     id: "work",
     theme: "summer",
-    object: "boat",
+    object: "laptop",
     title: "Professional work",
     summary: "Software engineering, from Waterloo math to growth teams in fintech.",
     entries: [
