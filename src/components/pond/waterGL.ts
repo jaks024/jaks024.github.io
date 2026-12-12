@@ -106,6 +106,14 @@ void main() {
   col = col * (1.0 - grass.a) + grass.rgb;
   col = col * (1.0 - plants.a) + plants.rgb;
 
+  // Cloud shadows: big soft patches drifting downwind. The sky clears and clouds over
+  // again on a two-minute cycle, so the shadows come and go.
+  vec2 cp = (px - uWind * uTime * 24.0 * uScale) / (950.0 * uScale);
+  float cloud = texture2D(uNoise, cp + 0.13).b * 0.7 + texture2D(uNoise, cp * 2.3 + 0.61).b * 0.3;
+  float clear = 0.7 + 0.24 * (0.5 + 0.5 * sin(uTime * 0.052 - 1.2));
+  float shade = smoothstep(clear, clear + 0.1, cloud);
+  col *= mix(vec3(1.0), vec3(0.66, 0.71, 0.82), shade * 0.9);
+
   gl_FragColor = vec4(col, 1.0);
 }`;
 
