@@ -128,10 +128,22 @@ function Part({ branch }: { branch: Branch }) {
   const [open, setOpen] = useState<string | null>(null); // the picture shown whole, if any
   return (
     <>
-      {/* Faded out, not removed, while a picture is open, so the panel keeps its height. */}
-      {branch.links && (
-        <div aria-hidden={!!open} className={`transition-opacity duration-200 ${open ? "pointer-events-none opacity-0" : ""}`}>
-          <Links links={branch.links} />
+      {/* While a picture is open, "back" takes the links' place in the same row, so the
+          picture starts right under it and the panel keeps its height. */}
+      {(branch.links || branch.images) && (
+        <div className="grid *:col-start-1 *:row-start-1">
+          {branch.links ? (
+            <div aria-hidden={!!open} className={`transition-opacity duration-200 ${open ? "pointer-events-none opacity-0" : ""}`}>
+              <Links links={branch.links} />
+            </div>
+          ) : (
+            <div className="mb-3 h-5" />
+          )}
+          {open && (
+            <button type="button" onClick={() => setOpen(null)} className={`self-start justify-self-start ${QUIET}`} autoFocus>
+              back
+            </button>
+          )}
         </div>
       )}
       {branch.images && <Gallery images={branch.images} open={open} setOpen={setOpen} />}
@@ -214,23 +226,15 @@ function Gallery({ images, open, setOpen }: GalleryProps) {
       {open ? (
         <motion.figure
           key="full"
-          className="flex h-full flex-col"
+          className="about-scroll h-full overflow-y-auto"
           initial={{ opacity: 0, scale: 0.96 }}
           animate={{ opacity: 1, scale: 1 }}
           exit={{ opacity: 0, scale: 0.97 }}
           transition={SWAP}
         >
-          <button type="button" onClick={() => setOpen(null)} className={`self-start ${QUIET}`} autoFocus>
-            back
-          </button>
-          <a href={open} target="_blank" rel="noreferrer" className="mt-2 block min-h-0 flex-1">
-            <Image
-              src={open}
-              alt="Illustration by Jackson Ye"
-              width={1600}
-              height={1600}
-              className="size-full rounded-sm object-contain object-left-top"
-            />
+          {/* The whole width of the panel; a tall picture scrolls. */}
+          <a href={open} target="_blank" rel="noreferrer" className="block">
+            <Image src={open} alt="Illustration by Jackson Ye" width={1600} height={1600} className="h-auto w-full" />
           </a>
         </motion.figure>
       ) : (
