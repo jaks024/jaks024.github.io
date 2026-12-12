@@ -7,6 +7,7 @@ import { EASE_OUT } from "@/lib/motion";
 import { About } from "./About";
 import { PondLife } from "./life";
 import { NOTE_TILT, finish, makeLayout, paintObject, paintSurface, paintWater } from "./scene";
+import { tracePath } from "./paint";
 import { THEMES, type ThemeId } from "./themes";
 import { DROP, SPREAD, SPREAD_EASE, TEXT, TREE, rippleFar, rippleReaches } from "./intro";
 import { type LookLayer, WaterSurface } from "./waterGL";
@@ -103,10 +104,26 @@ export function Pond() {
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
       return ctx;
     };
+    // The water and the ground are painted apart, each across the whole screen. The
+    // water shader lays one over the other up to a moving waterline; without WebGL, the
+    // visible canvas shows the water over the ground inside the shore.
+    const pondC = document.createElement("canvas");
+    const groundC = document.createElement("canvas");
+    const composite = () => {
+      const c = prep(water.current!);
+      c.drawImage(groundC, 0, 0, layout.w, layout.h);
+      c.save();
+      tracePath(c, layout.shore);
+      c.clip();
+      c.drawImage(pondC, 0, 0, layout.w, layout.h);
+      c.restore();
+    };
     // The 2D canvases hold the painting of the current theme. Without WebGL they are what
     // is seen; with it they are only the sources the water's textures are made from.
     const paint = function* (t: ThemeId) {
-      yield* paintWater(prep(water.current!), layout, THEMES[t]);
+      yield* paintWater(prep(pondC), prep(groundC), layout, THEMES[t]);
+      composite();
+      yield;
       return yield* paintSurface(
         { pads: prep(pads.current!), rocks: prep(rocks.current!), plants: prep(plants.current!), grass: prep(grass.current!) },
         layout,
@@ -117,21 +134,22 @@ export function Pond() {
     const still = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
     const gl = glass.current!;
     const sources = {
-      painting: water.current!,
+      painting: pondC,
+      ground: groundC,
       life: under.current!,
       pads: pads.current!,
       rocks: rocks.current!,
       plants: plants.current!,
       grass: grass.current!,
     };
-    const keys: LookLayer[] = ["painting", "pads", "rocks", "plants", "grass"];
+    const keys: LookLayer[] = ["painting", "ground", "pads", "rocks", "plants", "grass"];
     // The painted layers become bitmaps off the main thread, which then upload quickly.
     const bitmaps = async () => {
       const maps = await Promise.all(keys.map((k) => createImageBitmap(sources[k], { premultiplyAlpha: "premultiply" })));
       return Object.fromEntries(keys.map((k, i) => [k, maps[i]])) as Record<LookLayer, ImageBitmap>;
     };
     const flat = (on: boolean) => {
-      for (const c of Object.values(sources)) c.style.visibility = on ? "" : "hidden";
+      for (const c of [water.current!, ...Object.values(sources)]) c.style.visibility = on ? "" : "hidden";
       gl.style.display = on ? "none" : "";
     };
 

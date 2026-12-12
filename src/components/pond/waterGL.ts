@@ -1,4 +1,4 @@
-import { type Layout, type Roots, shoreDist } from "./scene";
+import { type Layout, type Roots, shoreDist, shoreSigned } from "./scene";
 import type { Theme } from "./themes";
 import { seeded } from "./paint";
 import { rippleFar, rippleRadius, DROP } from "./intro";
@@ -28,6 +28,7 @@ precision highp float;
 precision mediump float;
 #endif
 uniform sampler2D uWater;
+uniform sampler2D uGround;
 uniform sampler2D uLife;
 uniform sampler2D uRipple;
 uniform sampler2D uNoise;
@@ -52,18 +53,6 @@ uniform vec2 uCenter; // where the opening's drop lands, in px
 uniform float uReveal; // how far its ripple has spread, in px
 varying vec2 vUv;
 
-// One set of waves washing up the bank, bank px up it from the shore. Returns where
-// the water's edge is now (px up the bank), how wet the sand is here, and how far up
-// the wave is (0 to 1). Each wave runs up fast and back slower, then the sand dries.
-vec3 swash(float bank, float time, float period, float offset, float reach) {
-  float c = fract(time / period + offset);
-  float up = c < 0.3 ? 1.0 - pow(1.0 - c / 0.3, 2.0) : max(0.0, 1.0 - (c - 0.3) / 0.45);
-  float left = 0.3 + 0.45 * (1.0 - clamp(bank / max(reach, 1.0), 0.0, 1.0));
-  float age = fract(c - left) * period;
-  float wet = (1.0 - smoothstep(reach - 2.0, reach + 3.0, bank)) * exp(-age / 1.6);
-  return vec3(reach * up - 1.0, wet, up);
-}
-
 void main() {
   // The opening: a ripple spreads out from where the drop landed and reveals the pond.
   // Its crest bends the picture a little as it passes.
@@ -74,19 +63,38 @@ void main() {
   // A wide, soft edge, like water soaking into paper.
   float shown = 1.0 - smoothstep(-160.0 * uScale, 30.0 * uScale, front);
 
-  // R: tall plant bend, G: grass bend, B: water mask (0 on land), A: distance from the
-  // shore, -60 px (on land) to 60 px (in the water), the shore at 0.5.
+  // R: tall plant bend, G: grass bend, A: distance from the painted shore, -60 px (on
+  // land) to 60 px (in the water), the shore at 0.5.
   vec4 field = texture2D(uField, uv);
-  float mask = field.b;
   vec2 px = uv * uSize;
   vec2 p = px / 240.0;
-  vec3 col;
 
   // Gusts of wind drift across the water; the waves and the lily pads both feel them.
   float gust = texture2D(uNoise, p * 0.15 - uWind * uTime * 0.012).b;
   gust = 0.2 + 0.95 * smoothstep(0.35, 0.8, gust);
 
-  if (mask > 0.0) {
+  // The waterline. The ground and the water are separate paintings; the water lies over
+  // the ground wherever the water's level reaches. Near the shore the ripple texture
+  // holds, per cell, how far up the bank the water reaches right now (G, px) and how wet
+  // the ground still is (B); noise makes the line wavy at a finer scale than the grid.
+  vec4 rip = texture2D(uRipple, uv);
+  float sd = (field.a - 0.5) * 120.0; // px from the painted shore at scale 1
+  float band = (1.0 - step(0.5, rip.a)) * (1.0 - step(58.0, abs(sd)));
+  float level = band * (rip.g * 255.0 - 128.0) * 0.5;
+  float wetness = band * rip.b;
+  vec3 sw = texture2D(uNoise, px / (55.0 * uScale) - vec2(0.0, uTime * 0.015)).rgb;
+  float depth = sd + level + (sw.g - 0.5) * 7.0 * band; // px of water here; > 0 is under water
+  float cover = smoothstep(-2.5, 2.5, depth);
+
+  // The ground, darker where it is wet: where the water is or has just been. Wet ground
+  // is darkest right at the water and fades up the bank, in uneven patches.
+  vec4 gp = texture2D(uGround, uv);
+  vec3 ground = gp.rgb + uPaper * (1.0 - gp.a);
+  float damp = wetness * (0.45 + 0.55 * exp(min(depth, 0.0) / 9.0)) * (0.6 + 0.4 * sw.b);
+  ground *= 1.0 - 0.17 * max(damp, cover);
+  vec3 col = ground;
+
+  if (cover > 0.0) {
     // Ripples: the slope of the simulated height field.
     float l = texture2D(uRipple, uv - vec2(uTexel.x, 0.0)).r;
     float r = texture2D(uRipple, uv + vec2(uTexel.x, 0.0)).r;
@@ -98,92 +106,45 @@ void main() {
     vec2 n1 = texture2D(uNoise, p - uWind * uTime * 0.045).rg * 2.0 - 1.0;
     vec2 n2 = texture2D(uNoise, p * 2.7 - uWind * uTime * 0.11 + 0.37).rg * 2.0 - 1.0;
     g += (n1 * 0.55 + n2 * 0.45) * 0.4 * gust;
-    g *= mask;
+    g *= smoothstep(0.0, 10.0, depth); // the thin water at the edge lies flat
 
-    // Ripples bend the painting under them, but not close to the shore: there the bend
-    // would pull the painted edge away from the moving waterline drawn over it.
-    vec2 off = g * 9.0 * smoothstep(0.52, 0.78, field.a) / uSize;
+    // Ripples bend the water painting and the fish under them. The water is painted
+    // past the shore, so the bend never shows an edge.
+    vec2 off = g * 9.0 / uSize;
     vec4 paint = texture2D(uWater, uv + off);
     vec3 water = paint.rgb + uPaper * (1.0 - paint.a);
     vec4 life = texture2D(uLife, uv + off * 1.5);
-    col = water * (1.0 - life.a) + life.rgb * uFish;
+    water = water * (1.0 - life.a) + life.rgb * uFish;
 
     // Wind-roughened water reflects more sky, so gusts show as drifting lighter patches.
-    col += uLight * 0.92 * smoothstep(0.45, 1.15, gust) * 0.06 * uSheen * mask;
+    water += uLight * 0.92 * smoothstep(0.45, 1.15, gust) * 0.06 * uSheen;
     float lit = dot(g, vec2(-0.6, -0.8));
-    col += uLight * (lit * 0.09 + smoothstep(0.2, 0.6, lit) * 0.14) * mask;
-  } else {
-    // Land holds still: no ripples, waves or fish to work out.
-    vec4 paint = texture2D(uWater, uv);
-    col = paint.rgb + uPaper * (1.0 - paint.a);
+    water += uLight * (lit * 0.09 + smoothstep(0.2, 0.6, lit) * 0.14);
+
+    // Shallow water shows the ground through it, and the paint pools a little darker
+    // along the water's edge, the way a watercolor wash dries.
+    water = mix(water, mix(water, ground, 0.55), 1.0 - smoothstep(0.0, 22.0, depth));
+    water *= 1.0 - 0.06 * exp(-max(depth, 0.0) / 6.0) * smoothstep(0.25, 0.75, sw.r);
+    col = mix(ground, water, cover);
   }
 
-  // The shore. Small waves roll in toward it, then wash up the bank as a thin sheet with
-  // a foamy edge and run back, leaving the sand dark and wet; the wet sand dries and fades.
-  // Two sets of waves with different periods, each timed differently along the shore,
-  // so the shore never washes as one line. Where a ripple hits the shore, the water
-  // surges further up the bank there.
-  vec4 rip = texture2D(uRipple, uv);
-  float sd = (field.a - 0.5) * 120.0; // px from the shore at scale 1: + water, - land
-  if (abs(sd) < 59.0) {
+  if (band > 0.0) {
     vec3 sn = texture2D(uNoise, px / (90.0 * uScale) + vec2(uTime * 0.008, 0.0)).rgb;
-    vec3 so = texture2D(uNoise, px / (170.0 * uScale) + 0.43).rgb; // still: timing along the shore
-    float bank = -sd;
+    vec3 so = texture2D(uNoise, px / (170.0 * uScale) + 0.43).rgb;
     float bits = smoothstep(0.3, 0.7, texture2D(uNoise, px / (26.0 * uScale) + uTime * 0.02).b);
 
-    // Waves rolling in on the water side, fading as they reach the shore. Their spacing
+    // Waves rolling in toward the waterline and fading as they reach it. Their spacing
     // wobbles and they come in patches, so they never read as even rings.
-    vec3 sw = texture2D(uNoise, px / (55.0 * uScale) - vec2(0.0, uTime * 0.015)).rgb;
-    float lane = sd / (11.0 + 7.0 * so.g) + uTime * (0.55 + 0.3 * so.r) + sw.r * 2.6 + sn.b * 1.4;
+    float lane = depth / (11.0 + 7.0 * so.g) + uTime * (0.55 + 0.3 * so.r) + sw.r * 2.6 + sn.b * 1.4;
     float roll = exp(-pow((fract(lane) - 0.5) * 5.0, 2.0));
-    roll *= (1.0 - smoothstep(6.0, 40.0 + 14.0 * sw.g, sd)) * smoothstep(-2.0, 6.0, sd);
-    roll *= smoothstep(0.35, 0.75, sw.b); // only in patches
+    roll *= (1.0 - smoothstep(6.0, 40.0 + 14.0 * sw.g, depth)) * smoothstep(0.0, 6.0, depth);
+    roll *= smoothstep(0.35, 0.75, sw.b);
     col += uLight * roll * 0.08;
 
-    if (bank > -16.0) {
-      // The waterline moves. It breathes in and out below and above the painted edge,
-      // each wave carries it up the bank, and a ripple that reaches the shore pushes it
-      // further. Where it is above the painted edge, the pond's water covers the sand;
-      // where it has pulled back below it, wet sand shows. A wavy line, not the shore's.
-      float wob = (sw.g - 0.5) * 7.0;
-      vec3 a = swash(bank + wob, uTime, 5.3, so.r * 3.0 + so.g * 2.0, 5.0 + 12.0 * sn.r);
-      vec3 b = swash(bank - wob, uTime, 7.9, so.b * 3.0 + 0.5, 3.0 + 9.0 * sn.g);
-      float surge = clamp((rip.g * 255.0 - 128.0) / 127.0, 0.0, 1.0) * (1.0 - step(0.5, rip.a));
-      float sEdge = surge * (14.0 + 16.0 * sn.r) - 1.0;
-      float breathe = (4.5 * sin(uTime * 0.33 + so.g * 9.0) - 4.0) * (0.5 + 0.5 * so.b);
-      float edge = max(max(max(a.x, b.x), sEdge), breathe);
-      float up = max(max(a.z, b.z), surge);
-      float line = bank + wob * 0.5;
-      float cover = 1.0 - smoothstep(edge - 3.0, edge + 3.0, line); // 1 under the water
-
-      // Which way is the water: the slope of the shore distance.
-      vec2 fx = vec2(uTexel.x, 0.0);
-      vec2 fy = vec2(0.0, uTexel.y);
-      vec2 toWater = vec2(texture2D(uField, uv + fx).a - texture2D(uField, uv - fx).a,
-                          texture2D(uField, uv + fy).a - texture2D(uField, uv - fy).a);
-      toWater /= max(length(toWater), 1e-5);
-      vec2 step1 = toWater * uScale / uSize;
-
-      // Sand the water has left is dark and wet, and dries as the wave runs back.
-      float wet = max(max(a.y, b.y), (1.0 - smoothstep(sEdge - 2.0, sEdge + 3.0, bank)) * surge);
-      wet = max(wet, 1.0 - smoothstep(-2.0, 4.0, bank));
-      if (bank > 0.0) {
-        col *= 1.0 - 0.18 * wet;
-        // The pond's own water, from a little way out, laid over the sand.
-        vec4 w = texture2D(uWater, uv + step1 * (bank + 10.0));
-        vec3 wc = w.rgb + uPaper * (1.0 - w.a);
-        col = mix(col, wc * 0.97 + uLight * 0.04, cover * 0.82);
-      } else {
-        // Pulled back below the painted edge: wet sand from a little way up the bank.
-        vec4 sand = texture2D(uWater, uv - step1 * (-bank + 9.0));
-        vec3 sc = (sand.rgb + uPaper * (1.0 - sand.a)) * 0.8;
-        col = mix(col, sc, (1.0 - cover) * 0.88 * smoothstep(-16.0, -10.0, bank));
-      }
-
-      // A soft, broken line of foam where the water ends, tinted like the water.
-      float foam = exp(-pow((line - edge) / 5.0, 2.0)) * (0.35 + 0.65 * smoothstep(0.0, 0.2, up));
-      col = mix(col, col * 0.6 + uLight * 0.45, foam * 0.32 * (0.25 + 0.75 * bits));
-    }
+    // A soft, broken line of foam along the waterline, tinted like the water; more of it
+    // while the water is running up the bank.
+    float foam = exp(-pow(depth / 5.0, 2.0)) * (0.4 + 0.6 * clamp(level / 12.0, 0.0, 1.0));
+    col = mix(col, col * 0.6 + uLight * 0.45, foam * 0.32 * (0.25 + 0.75 * bits));
   }
 
   // Lily pads bob back and forth downwind. Ripples push each pad as a whole: around each
@@ -238,6 +199,25 @@ void main() {
 
 const CELL = 6; // about this many px per ripple cell
 const SHORE_REACH = 60; // px (at scale 1) either side of the shore that the waves work over
+
+// Smooth value noise, 0 to 1, varying over about `size` px.
+function smoothNoise(seed: number, size: number) {
+  const rand = seeded(seed);
+  const N = 64;
+  const grid = Float32Array.from({ length: N * N }, () => rand());
+  const at = (i: number, j: number) => grid[(((j % N) + N) % N) * N + (((i % N) + N) % N)];
+  return (x: number, y: number) => {
+    const fx = x / size;
+    const fy = y / size;
+    const i = Math.floor(fx);
+    const j = Math.floor(fy);
+    const u = (fx - i) * (fx - i) * (3 - 2 * (fx - i));
+    const v = (fy - j) * (fy - j) * (3 - 2 * (fy - j));
+    const a = at(i, j) + (at(i + 1, j) - at(i, j)) * u;
+    const b = at(i, j + 1) + (at(i + 1, j + 1) - at(i, j + 1)) * u;
+    return a + (b - a) * v;
+  };
+}
 
 // How far each land cell is from the nearest water cell, in px: a two-pass chamfer
 // distance over the grid. Water cells are 0.
@@ -359,6 +339,7 @@ function bendField(W: number, H: number, cw: number, ch: number, roots: [number,
 // The painted layers of a look, and the texture units they use.
 const LOOK_UNITS = [
   [0, "uWater", "painting"],
+  [9, "uGround", "ground"],
   [5, "uPads", "pads"],
   [6, "uRocks", "rocks"],
   [7, "uPlants", "plants"],
@@ -395,9 +376,15 @@ export class WaterSurface {
   private time = 0;
   private born = -1; // the time of the first frame, when the opening starts
   private static opened = false; // the opening plays once, not again after a resize
-  private shore: Int32Array; // cells along the shore
-  private shoreFrom: Int32Array; // the water cell each one reads
+  // The waterline, per cell along the shore. See `moveShore`.
+  private shore: Int32Array; // the cells
+  private bank: Float32Array; // how far up the bank each is, px at scale 1 (below 0: in the water)
+  private shoreFrom: Int32Array; // the water cell each reads the ripples from
+  private tide: Float32Array; // per cell: wave timing, reach and breathing, 7 values each
   private surge: Float32Array; // how hard the ripples just hit there, 0 to 1
+  private level: Float32Array; // how far up the bank the water reaches now, px at scale 1
+  private wet: Float32Array; // how wet the ground is, 0 to 1
+  private clock = 0;
   private splashed = false;
   private size: [number, number];
   private scale: number;
@@ -409,7 +396,7 @@ export class WaterSurface {
       if (!gl) return null;
       const max = gl.getParameter(gl.MAX_TEXTURE_SIZE) as number;
       if (layers.painting.width > max || layers.painting.height > max) return null;
-      if ((gl.getParameter(gl.MAX_TEXTURE_IMAGE_UNITS) as number) < 9) return null;
+      if ((gl.getParameter(gl.MAX_TEXTURE_IMAGE_UNITS) as number) < 10) return null;
       return new WaterSurface(gl, canvas, l, layers, roots, theme, dpr);
     } catch {
       return null;
@@ -420,7 +407,7 @@ export class WaterSurface {
     private gl: WebGLRenderingContext,
     canvas: HTMLCanvasElement,
     l: Layout,
-    { painting, life, pads, rocks, plants, grass }: Layers,
+    { painting, ground, life, pads, rocks, plants, grass }: Layers,
     roots: Roots,
     theme: Theme,
     dpr: number,
@@ -469,7 +456,10 @@ export class WaterSurface {
     // R holds the ripple height; G and B the push of the lily pad over each cell; A marks
     // the cells some pad can move over.
     this.bytes = new Uint8Array(this.W * this.H * 4).fill(128);
-    for (let k = 3; k < this.bytes.length; k += 4) this.bytes[k] = 0;
+    for (let k = 0; k < this.bytes.length; k += 4) {
+      this.bytes[k + 2] = 0; // B: no wet ground (pads overwrite it with their push)
+      this.bytes[k + 3] = 0;
+    }
     this.padMax = PAD_MAX * l.s;
     this.padShift = new Float32Array(l.pads.length * 2);
     this.padVel = new Float32Array(l.pads.length * 2);
@@ -503,6 +493,18 @@ export class WaterSurface {
     const short = bendField(this.W, this.H, this.cw, this.ch, roots.short.map(([x, y]) => [x, y, 1]), SHORT_REACH * l.s);
     const field = new Uint8Array(this.W * this.H * 4);
     const inland = landDistance(this.W, this.H, this.cw, this.ch, (i, j) => shoreDist(l, (i + 0.5) * this.cw, (j + 0.5) * this.ch) > 0);
+    // Near the shore, the exact signed distance to the shore line (+ water, - land): the
+    // waterline is drawn from it, so it must follow the curve, not the coarse grid.
+    const signed = new Float32Array(this.W * this.H);
+    for (let j = 0; j < this.H; j++) {
+      for (let i = 0; i < this.W; i++) {
+        const k = j * this.W + i;
+        const x = (i + 0.5) * this.cw;
+        const y = (j + 0.5) * this.ch;
+        const d = shoreDist(l, x, y);
+        signed[k] = d > 90 * l.s ? d : d === 0 && inland[k] > 90 * l.s ? -inland[k] : shoreSigned(l, x, y);
+      }
+    }
     for (let j = 0; j < this.H; j++) {
       for (let i = 0; i < this.W; i++) {
         const k = j * this.W + i;
@@ -513,46 +515,62 @@ export class WaterSurface {
         field[k * 4 + 1] = Math.round(short[k] * 255);
         field[k * 4 + 2] = Math.round(Math.min(1, d / (16 * l.s)) * 255);
         // Signed: water out to +REACH, land in to -REACH, the shore at the middle.
-        const signed = d > 0 ? d : -inland[k];
-        field[k * 4 + 3] = Math.round((0.5 + 0.5 * Math.max(-1, Math.min(1, signed / (SHORE_REACH * l.s)))) * 255);
+        field[k * 4 + 3] = Math.round((0.5 + 0.5 * Math.max(-1, Math.min(1, signed[k] / (SHORE_REACH * l.s)))) * 255);
       }
     }
 
-    // The shore band: cells either side of the shore (not under a lily pad) that carry, in
-    // the ripple texture's G, how hard the ripples have just hit the shore there. Each
-    // reads the water a little way out from the shore.
+    // The shore: cells from a little way out in the water to a little way up the bank,
+    // except under lily pads. Each has its own wave timing and reach, smooth along the
+    // shore, and reads the ripples from a water cell a little way out.
     const band: number[] = [];
+    const banks: number[] = [];
     const from: number[] = [];
-    const reachOut = 24 * l.s;
+    const tide: number[] = [];
+    const noise = smoothNoise(23, 170 * l.s);
     for (let j = 0; j < this.H; j++) {
       for (let i = 0; i < this.W; i++) {
         const k = j * this.W + i;
-        const d = shoreDist(l, (i + 0.5) * this.cw, (j + 0.5) * this.ch);
-        if (this.bytes[k * 4 + 3] === 255 || (d > 0 ? d > 12 * l.s : inland[k] > 32 * l.s)) continue;
+        const x = (i + 0.5) * this.cw;
+        const y = (j + 0.5) * this.ch;
+        const up = -signed[k] / l.s;
+        if (this.bytes[k * 4 + 3] === 255 || up < -18 || up > 46) continue;
         let best = -1;
         let bestD = Infinity;
-        for (let dj = -6; dj <= 6; dj++) {
-          for (let di = -6; di <= 6; di++) {
+        for (let dj = -10; dj <= 10; dj++) {
+          for (let di = -10; di <= 10; di++) {
             const ni = i + di;
             const nj = j + dj;
             if (ni < 1 || nj < 1 || ni >= this.W - 1 || nj >= this.H - 1) continue;
             const nd = shoreDist(l, (ni + 0.5) * this.cw, (nj + 0.5) * this.ch);
             const far = Math.hypot(di * this.cw, dj * this.ch);
-            if (nd >= 10 * l.s && nd <= reachOut && far < bestD) {
+            if (nd >= 10 * l.s && nd <= 24 * l.s && far < bestD) {
               bestD = far;
               best = nj * this.W + ni;
             }
           }
         }
-        if (best >= 0) {
-          band.push(k);
-          from.push(best);
-        }
+        band.push(k);
+        banks.push(up);
+        from.push(best);
+        const n = (o: number) => noise(x + o * 977, y - o * 613);
+        tide.push(
+          n(1) * 3 + n(2) * 2, // first set of waves: timing
+          5 + 12 * n(3), // and reach up the bank
+          n(4) * 3 + 0.5, // second set: timing
+          3 + 9 * n(5), // and reach
+          n(6) * 9, // breathing: phase
+          0.5 + 0.5 * n(7), // and depth
+          14 + 16 * n(3), // how far a ripple surge reaches
+        );
       }
     }
     this.shore = Int32Array.from(band);
+    this.bank = Float32Array.from(banks);
     this.shoreFrom = Int32Array.from(from);
+    this.tide = Float32Array.from(tide);
     this.surge = new Float32Array(band.length);
+    this.level = new Float32Array(band.length);
+    this.wet = new Float32Array(band.length);
 
     gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
     const texture = (unit: number, name: string, repeat = false) => {
@@ -587,7 +605,7 @@ export class WaterSurface {
     // Later looks are blended over the earlier ones.
     gl.enable(gl.BLEND);
     gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
-    this.retheme({ painting, pads, rocks, plants, grass }, theme, 0);
+    this.retheme({ painting, ground, pads, rocks, plants, grass }, theme, 0);
     // Draw once now: an empty WebGL canvas is black, and would flash before the first frame.
     this.frame(0, 0);
   }
@@ -661,12 +679,36 @@ export class WaterSurface {
     this.cur = prev;
     this.dirty = true;
     this.floatPads(STEP);
-    // A ripple that reaches the shore pushes the water up the bank there at once; it
-    // runs back down over a second or two.
-    const fall = Math.exp(-STEP / 1.3);
+    this.moveShore(STEP);
+  }
+
+  // Moves the waterline. Along the shore the water slowly breathes in and out, two sets
+  // of waves (each timed differently along the shore) run up the bank fast and back
+  // slower, and a ripple that reaches the shore pushes the water up there at once, to run
+  // back as it fades. The ground stays wet where the water has been, and dries.
+  private moveShore(dt: number) {
+    this.clock += dt;
+    const t = this.clock;
+    const { tide } = this;
+    const fall = Math.exp(-dt / 1.3);
+    const dry = Math.exp(-dt / 1.6);
+    const wave = (period: number, offset: number) => {
+      const c = (((t / period + offset) % 1) + 1) % 1;
+      return c < 0.3 ? 1 - (1 - c / 0.3) ** 2 : Math.max(0, 1 - (c - 0.3) / 0.45);
+    };
     for (let n = 0; n < this.shore.length; n++) {
-      const hit = Math.min(1, (Math.abs(this.cur[this.shoreFrom[n]]) * SCALE) / 28);
+      const o = n * 7;
+      const src = this.shoreFrom[n];
+      const hit = src < 0 ? 0 : Math.min(1, (Math.abs(this.cur[src]) * SCALE) / 28);
       this.surge[n] = Math.max(hit, this.surge[n] * fall);
+      const level = Math.max(
+        tide[o + 1] * wave(5.3, tide[o]) - 1,
+        tide[o + 3] * wave(7.9, tide[o + 2]) - 1,
+        this.surge[n] * tide[o + 6] - 1,
+        (4.5 * Math.sin(t * 0.33 + tide[o + 4]) - 4) * tide[o + 5],
+      );
+      this.level[n] = level;
+      this.wet[n] = this.bank[n] < level ? 1 : this.wet[n] * dry;
     }
   }
 
@@ -728,7 +770,11 @@ export class WaterSurface {
           bytes[k * 4 + 2] = gy;
         }
       });
-      for (let n = 0; n < this.shore.length; n++) bytes[this.shore[n] * 4 + 1] = Math.round(128 + this.surge[n] * 127);
+      for (let n = 0; n < this.shore.length; n++) {
+        const k = this.shore[n] * 4;
+        bytes[k + 1] = Math.max(0, Math.min(255, Math.round(128 + this.level[n] * 2)));
+        bytes[k + 2] = Math.round(this.wet[n] * 255);
+      }
       gl.activeTexture(gl.TEXTURE2);
       gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, this.W, this.H, 0, gl.RGBA, gl.UNSIGNED_BYTE, bytes);
       this.dirty = false;

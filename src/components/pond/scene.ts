@@ -149,6 +149,23 @@ export function shoreDist(l: Layout, x: number, y: number) {
   return l.field[j * l.cols + i];
 }
 
+// The exact distance from (x, y) to the shore line, in px: positive in the water,
+// negative on land. Slower than `shoreDist`, so only for points near the shore.
+export function shoreSigned(l: Layout, x: number, y: number) {
+  const pts = l.shore;
+  let best = Infinity;
+  for (let i = 0, j = pts.length - 1; i < pts.length; j = i++) {
+    const [ax, ay] = pts[j];
+    const [bx, by] = pts[i];
+    const dx = bx - ax;
+    const dy = by - ay;
+    const t = Math.max(0, Math.min(1, ((x - ax) * dx + (y - ay) * dy) / (dx * dx + dy * dy || 1)));
+    const d = (x - ax - t * dx) ** 2 + (y - ay - t * dy) ** 2;
+    if (d < best) best = d;
+  }
+  return insidePoly(pts, x, y) ? Math.sqrt(best) : -Math.sqrt(best);
+}
+
 // Room to swim: the distance to the shore or to the screen edge, whichever is nearer.
 export function room(l: Layout, x: number, y: number) {
   return Math.min(shoreDist(l, x, y), x, y, l.w - x, l.h - y);
@@ -204,7 +221,8 @@ export function makeLayout(w: number, h: number): Layout {
     const r = between(rand, 22, 40) * s;
     const x = between(rand, 0, w);
     const y = between(rand, 0, h);
-    if (room(l, x, y) < r + 18 * s) continue;
+    // Clear of the shore, where the waterline moves.
+    if (room(l, x, y) < r + 44 * s) continue;
     if (floaters.some((o) => Math.hypot(o.x - x, o.y - y) < r + objectSize * 0.65)) continue;
     // Far enough apart that two pads pushed toward each other never meet.
     if (l.pads.some((o) => Math.hypot(o.x - x, o.y - y) < r + o.r + 36 * s)) continue;
@@ -229,20 +247,25 @@ export function finish<T>(job: Generator<void, T>): T {
 }
 
 // The bottom layer: paper, land and water. Fish swim on top of it.
-export function* paintWater(ctx: CanvasRenderingContext2D, l: Layout, t: Theme): Generator<void, void> {
+// The ground and the water are painted apart, each across the whole screen, with no
+// shore in either: the water shader lays the water over the ground up to a waterline
+// that moves. Without WebGL, the water is laid over the ground inside the shore.
+export function* paintWater(ctx: CanvasRenderingContext2D, ground: CanvasRenderingContext2D, l: Layout, t: Theme): Generator<void, void> {
   const rand = seeded(11);
   const { w, h, s } = l;
-  ctx.fillStyle = `rgb(${t.paper.join(",")})`;
-  ctx.fillRect(0, 0, w, h);
 
-  // Land: earth and grass washes wherever there is no water.
-  for (let i = 0, n = 0; i < 800 && n < 80; i++) {
-    const x = between(rand, -0.05, 1.05) * w;
-    const y = between(rand, -0.05, 1.05) * h;
-    if (shoreDist(l, x, y) > 0) continue;
+  // Ground: earth and grass washes on the land and under the shallows, where the water
+  // can pull back from it.
+  const g = seeded(13);
+  ground.fillStyle = `rgb(${t.paper.join(",")})`;
+  ground.fillRect(0, 0, w, h);
+  for (let i = 0, n = 0; i < 1200 && n < 110; i++) {
+    const x = between(g, -0.05, 1.05) * w;
+    const y = between(g, -0.05, 1.05) * h;
+    if (shoreDist(l, x, y) > 70 * s) continue;
     n++;
-    const r = between(rand, 60, 160) * s;
-    wash(ctx, ellipse(x, y, r, r * between(rand, 0.6, 1), 10, rand() * 3), pick(rand, t.land), rand, {
+    const r = between(g, 60, 160) * s;
+    wash(ground, ellipse(x, y, r, r * between(g, 0.6, 1), 10, g() * 3), pick(g, t.land), g, {
       layers: 10,
       alpha: 0.06,
       spread: 0.25,
@@ -250,9 +273,19 @@ export function* paintWater(ctx: CanvasRenderingContext2D, l: Layout, t: Theme):
     });
     yield;
   }
+  paperTexture(ground, w, h, g, 0.35);
+  yield;
 
-  // Water: pale at the rim, deeper the farther it is from the shore.
-  wash(ctx, l.shore, t.rim, rand, { layers: 26, alpha: 0.06, spread: 0.05, edge: 0.9 });
+  // Water: pale in the shallows, deeper the farther it is from the shore.
+  ctx.fillStyle = `rgb(${t.paper.join(",")})`;
+  ctx.fillRect(0, 0, w, h);
+  const all: Pt[] = [
+    [-60, -60],
+    [w + 60, -60],
+    [w + 60, h + 60],
+    [-60, h + 60],
+  ];
+  wash(ctx, all, t.rim, rand, { layers: 26, alpha: 0.06, spread: 0.02, edge: 0 });
   yield;
   const depths: [number, RGB, number][] = [
     [70, t.depths[0], 0.04],
