@@ -456,6 +456,13 @@ export class PondLife {
     this.scatter = { x, y, until: this.time + 1.4 };
   }
 
+  // Where pad `i` is now: its rest, plus how far the ripples have pushed it.
+  private padAt(i: number): [number, number] {
+    const p = this.l.pads[i];
+    const [dx, dy] = this.water?.padPush(i) ?? [0, 0];
+    return [p.x + dx, p.y + dy];
+  }
+
   private hop(f: Frog) {
     const { s, pads } = this.l;
     const taken = new Set(this.frogs.flatMap((o) => (o.hop ? [o.pad, o.hop.to] : [o.pad])));
@@ -557,16 +564,20 @@ export class PondLife {
       if (f.hop) {
         const h = f.hop;
         h.t = Math.min(1, h.t + dt / h.dur);
-        f.x = h.fx + (h.tx - h.fx) * h.t;
-        f.y = h.fy + (h.ty - h.fy) * h.t;
+        // Aim at where the pad is now: the ripples may have pushed it.
+        const [tx, ty] = this.padAt(h.to);
+        f.x = h.fx + (tx - h.fx) * h.t;
+        f.y = h.fy + (ty - h.fy) * h.t;
         if (h.t >= 1) {
           f.pad = h.to;
           f.hop = null;
           this.ripple(f.x, f.y, l.pads[h.to].r * 1.7);
           f.next = this.time + between(rand, 8, 20);
         }
-      } else if (this.time > f.next) {
-        this.hop(f);
+      } else {
+        // A sitting frog rides its pad.
+        [f.x, f.y] = this.padAt(f.pad);
+        if (this.time > f.next) this.hop(f);
       }
     }
 

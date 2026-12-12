@@ -6,7 +6,7 @@ import { seeded } from "./paint";
 // textures and bends them with a height field: wind from a tiling noise texture, plus a
 // ripple simulation (the 2D wave equation on a coarse grid) that clicks, fish and frogs
 // disturb. Slopes facing the light are brightened, so the waves read as light on water.
-// On top it lays the lily pads (drifting in the wind, still under ripples), the rocks, and the
+// On top it lays the lily pads (drifting in the wind and pushed by the ripples), the rocks, and the
 // plants. Plants swing back and forth from their roots: a bend field holds how far each
 // point is from the nearest root, so tips move and roots stay put.
 // Each theme is a "look": its own painted textures and colors. A new look is drawn over
@@ -46,6 +46,7 @@ uniform vec3 uLight;
 uniform float uSheen;
 uniform float uClouds;
 uniform float uAlpha;
+uniform float uPadMax;
 varying vec2 vUv;
 
 void main() {
@@ -83,10 +84,12 @@ void main() {
   float lit = dot(g, vec2(-0.6, -0.8));
   col += uLight * (lit * 0.09 + smoothstep(0.2, 0.6, lit) * 0.14) * mask;
 
-  // Lily pads bob back and forth downwind and ride the ripples.
+  // Lily pads bob back and forth downwind. Ripples push each pad as a whole: the
+  // ripple texture's G and B hold how far the pad over this spot has been pushed.
   vec2 drift = texture2D(uNoise, p * 0.08 - uWind * uTime * 0.006).rg * 2.0 - 1.0;
   float bob = sin(uTime * 0.9 + drift.x * 4.0);
-  vec2 padOff = (uWind * (gust * 1.2 + bob * 2.2) + drift * 1.5) * uScale;
+  vec2 pushed = (texture2D(uRipple, uv).gb * 255.0 - 128.0) / 127.0 * uPadMax;
+  vec2 padOff = (uWind * (gust * 1.2 + bob * 2.2) + drift * 1.5) * uScale + pushed;
   vec4 pads = texture2D(uPads, uv - padOff / uSize);
   col = col * (1.0 - pads.a) + pads.rgb;
 
@@ -129,6 +132,12 @@ const CELL = 6; // about this many px per ripple cell
 const STEP = 1 / 30; // the ripples advance at a fixed 30 steps a second
 const DAMP = 0.982;
 const SCALE = 40; // height to byte
+// Lily pads float on the ripples: a ring's front pushes them away from where it
+// started, and their stems pull them back, so they sway and settle again.
+const PAD_PUSH = 22000; // px/s² for a slope of 1 height unit per px
+const PAD_SPRING = 10; // stem stiffness, 1/s²
+const PAD_DAMP = 2; // 1/s
+const PAD_MAX = 16; // px (at scale 1) a pad can be pushed from its rest
 
 // A tiling noise texture: the slope of fractal value noise in RG, slow gust noise in B.
 function noiseTexture(size: number) {
@@ -233,6 +242,10 @@ export class WaterSurface {
   private uWind: WebGLUniformLocation | null;
   private uAlpha: WebGLUniformLocation | null;
   private looks: Look[] = []; // the base look first, then any fading in over it
+  private pads: { x: number; y: number; r: number; cells: Int32Array }[];
+  private padShift: Float32Array; // px each pad has been pushed from its rest, x then y
+  private padVel: Float32Array;
+  private padMax: number;
   private locs = new Map<string, WebGLUniformLocation | null>();
   private time = 0;
 
@@ -295,7 +308,23 @@ export class WaterSurface {
     this.ch = l.h / this.H;
     this.cur = new Float32Array(this.W * this.H);
     this.prev = new Float32Array(this.W * this.H);
-    this.bytes = new Uint8Array(this.W * this.H).fill(128);
+    // R holds the ripple height; G and B the push of the lily pad over each cell.
+    this.bytes = new Uint8Array(this.W * this.H * 4).fill(128);
+    this.padMax = PAD_MAX * l.s;
+    this.padShift = new Float32Array(l.pads.length * 2);
+    this.padVel = new Float32Array(l.pads.length * 2);
+    // Each pad owns the cells it can move over, with a margin so the texture's
+    // smoothing never reaches the pad itself.
+    this.pads = l.pads.map((p) => {
+      const reach = p.r + this.padMax + CELL * 1.5;
+      const cells: number[] = [];
+      for (let j = Math.max(0, Math.floor((p.y - reach) / this.ch)); j <= Math.min(this.H - 1, Math.ceil((p.y + reach) / this.ch)); j++) {
+        for (let i = Math.max(0, Math.floor((p.x - reach) / this.cw)); i <= Math.min(this.W - 1, Math.ceil((p.x + reach) / this.cw)); i++) {
+          if (Math.hypot((i + 0.5) * this.cw - p.x, (j + 0.5) * this.ch - p.y) < reach) cells.push(j * this.W + i);
+        }
+      }
+      return { x: p.x, y: p.y, r: p.r, cells: Int32Array.from(cells) };
+    });
     // Land cells hold still. The field packs the two bend fields and the water mask,
     // which is 0 on land and rises to 1 a little way into the water.
     this.land = new Uint8Array(this.W * this.H);
@@ -332,7 +361,7 @@ export class WaterSurface {
     for (const [unit, name] of LOOK_UNITS) gl.uniform1i(gl.getUniformLocation(program, name), unit);
     texture(1, "uLife");
     texture(2, "uRipple");
-    gl.texImage2D(gl.TEXTURE_2D, 0, gl.LUMINANCE, this.W, this.H, 0, gl.LUMINANCE, gl.UNSIGNED_BYTE, this.bytes);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, this.W, this.H, 0, gl.RGBA, gl.UNSIGNED_BYTE, this.bytes);
     texture(3, "uNoise", true);
     gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, 128, 128, 0, gl.RGBA, gl.UNSIGNED_BYTE, noiseTexture(128));
     texture(4, "uField");
@@ -341,6 +370,7 @@ export class WaterSurface {
     gl.uniform2f(gl.getUniformLocation(program, "uSize"), l.w, l.h);
     gl.uniform1f(gl.getUniformLocation(program, "uScale"), l.s);
     gl.uniform2f(gl.getUniformLocation(program, "uTexel"), 1 / this.W, 1 / this.H);
+    gl.uniform1f(gl.getUniformLocation(program, "uPadMax"), this.padMax);
     this.uTime = gl.getUniformLocation(program, "uTime");
     this.uWind = gl.getUniformLocation(program, "uWind");
     this.uAlpha = gl.getUniformLocation(program, "uAlpha");
@@ -417,6 +447,43 @@ export class WaterSurface {
     this.prev = cur;
     this.cur = prev;
     this.dirty = true;
+    this.floatPads(STEP);
+  }
+
+  // Where pad `i` has been pushed, in px from its rest, for whatever sits on it.
+  padPush(i: number): [number, number] {
+    return [this.padShift[i * 2] ?? 0, this.padShift[i * 2 + 1] ?? 0];
+  }
+
+  private floatPads(dt: number) {
+    const { W, H, cur, padShift: sh, padVel: v } = this;
+    const height = (x: number, y: number) => {
+      const i = Math.max(0, Math.min(W - 1, Math.floor(x / this.cw)));
+      const j = Math.max(0, Math.min(H - 1, Math.floor(y / this.ch)));
+      return cur[j * W + i];
+    };
+    this.pads.forEach((p, n) => {
+      const x = p.x + sh[n * 2];
+      const y = p.y + sh[n * 2 + 1];
+      const e = p.r * 0.6;
+      // The slope of the water under the pad. A ring starts as a dip, so its front
+      // slopes up away from the center: pushing uphill moves the pad away from it.
+      const gx = (height(x + e, y) - height(x - e, y)) / (2 * e);
+      const gy = (height(x, y + e) - height(x, y - e)) / (2 * e);
+      for (const [a, g] of [[0, gx], [1, gy]] as const) {
+        const k = n * 2 + a;
+        v[k] += (PAD_PUSH * g - PAD_SPRING * sh[k] - PAD_DAMP * v[k]) * dt;
+        sh[k] += v[k] * dt;
+      }
+      // The stem only stretches so far.
+      const d = Math.hypot(sh[n * 2], sh[n * 2 + 1]);
+      if (d > this.padMax) {
+        sh[n * 2] *= this.padMax / d;
+        sh[n * 2 + 1] *= this.padMax / d;
+        v[n * 2] *= 0.5;
+        v[n * 2 + 1] *= 0.5;
+      }
+    });
   }
 
   frame(dt: number, time: number) {
@@ -431,9 +498,18 @@ export class WaterSurface {
     if (steps === 3) this.acc = 0;
 
     if (this.dirty) {
-      for (let k = 0; k < this.cur.length; k++) this.bytes[k] = Math.max(0, Math.min(255, 128 + this.cur[k] * SCALE));
+      const { bytes } = this;
+      for (let k = 0; k < this.cur.length; k++) bytes[k * 4] = Math.max(0, Math.min(255, 128 + this.cur[k] * SCALE));
+      this.pads.forEach((p, n) => {
+        const gx = Math.round(128 + (this.padShift[n * 2] / this.padMax) * 127);
+        const gy = Math.round(128 + (this.padShift[n * 2 + 1] / this.padMax) * 127);
+        for (const k of p.cells) {
+          bytes[k * 4 + 1] = gx;
+          bytes[k * 4 + 2] = gy;
+        }
+      });
       gl.activeTexture(gl.TEXTURE2);
-      gl.texImage2D(gl.TEXTURE_2D, 0, gl.LUMINANCE, this.W, this.H, 0, gl.LUMINANCE, gl.UNSIGNED_BYTE, this.bytes);
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, this.W, this.H, 0, gl.RGBA, gl.UNSIGNED_BYTE, bytes);
       this.dirty = false;
     }
 
