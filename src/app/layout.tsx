@@ -11,6 +11,7 @@ const sans = Inter({
 const hand = Caveat({
   variable: "--font-caveat",
   subsets: ["latin"],
+  preload: false, // two words on a note: not worth delaying the page for
 });
 
 export const metadata: Metadata = {

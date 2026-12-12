@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import { type Pt, type Rand, between, gauss, leaf, seeded } from "./paint";
 
 // The shadow of a tree that stands just off the bottom-left corner. It is grown, not
@@ -13,6 +13,8 @@ const SHADE = "rgb(12,24,26)";
 // The canvas reaches this far past the screen on every side, so the sway never shows
 // its edge.
 const BLEED = 90;
+const LEAF_BATCH = 24;
+const SLICE_MS = 8; // painting time per frame
 
 type Tree = {
   tx: number; // where the trunk stands, off screen
@@ -46,11 +48,13 @@ function treeFor(w: number, h: number): Tree {
   };
 }
 
-function paintTree(ctx: CanvasRenderingContext2D, t: Tree, rand: Rand) {
+// A generator: it yields now and then, so the tree can be painted a slice per frame.
+function* paintTree(ctx: CanvasRenderingContext2D, t: Tree, rand: Rand): Generator<void, void> {
   ctx.fillStyle = SHADE;
   ctx.strokeStyle = SHADE;
   ctx.lineCap = "round";
   ctx.lineJoin = "round";
+  ctx.beginPath();
 
   // How far out the crown reaches, 1 at the edge of its oval, uneven around it.
   const p1 = rand() * 6;
@@ -62,12 +66,19 @@ function paintTree(ctx: CanvasRenderingContext2D, t: Tree, rand: Rand) {
     return Math.hypot(dx, dy) / edge(Math.atan2(dy, dx));
   };
 
-  const fill = (poly: Pt[]) => {
+  // Leaves are filled a batch at a time: faster than one by one, and the same picture,
+  // since the shadow is one color. (Much bigger batches get slow to fill.)
+  let batch = 0;
+  const flush = () => {
+    ctx.fill();
     ctx.beginPath();
+    batch = 0;
+  };
+  const fill = (poly: Pt[]) => {
     ctx.moveTo(poly[0][0], poly[0][1]);
     for (let i = 1; i < poly.length; i++) ctx.lineTo(poly[i][0], poly[i][1]);
     ctx.closePath();
-    ctx.fill();
+    if (++batch === LEAF_BATCH) flush();
   };
 
   // A spray of leaves around a point on a twig, pointing roughly along it.
@@ -82,7 +93,7 @@ function paintTree(ctx: CanvasRenderingContext2D, t: Tree, rand: Rand) {
   };
 
   // A branch: a tapering, slightly wandering line that forks at its end.
-  const grow = (x: number, y: number, a: number, len: number, width: number, depth: number) => {
+  const grow = function* (x: number, y: number, a: number, len: number, width: number, depth: number): Generator<void, void> {
     const steps = Math.max(3, Math.round(len / (9 * t.s)));
     const bend = gauss(rand) * 0.35;
     let px = x;
@@ -92,11 +103,12 @@ function paintTree(ctx: CanvasRenderingContext2D, t: Tree, rand: Rand) {
       pa += bend / steps + gauss(rand) * 0.05;
       const nx = px + (Math.cos(pa) * len) / steps;
       const ny = py - (Math.sin(pa) * len) / steps;
+      flush();
       ctx.lineWidth = Math.max(0.8, width * (1 - (0.3 * i) / steps));
-      ctx.beginPath();
       ctx.moveTo(px, py);
       ctx.lineTo(nx, ny);
       ctx.stroke();
+      ctx.beginPath();
       // Leaves grow along the smaller branches, thicker toward the middle of the crown.
       if (depth >= 1) {
         const o = out(nx, ny);
@@ -106,6 +118,7 @@ function paintTree(ctx: CanvasRenderingContext2D, t: Tree, rand: Rand) {
       px = nx;
       py = ny;
     }
+    if (depth <= 3) yield;
     const o = out(px, py);
     if (depth >= t.depth || width < 1 || o > 1) {
       if (o < 1.12) leaves(px, py, pa, 9 + Math.floor(rand() * 6), 9 * t.s);
@@ -115,14 +128,14 @@ function paintTree(ctx: CanvasRenderingContext2D, t: Tree, rand: Rand) {
     const fan = between(rand, 0.45, 0.8);
     for (let k = 0; k < forks; k++) {
       const turn = (k - (forks - 1) / 2) * fan + gauss(rand) * 0.15;
-      grow(px, py, pa + turn, len * between(rand, 0.62, 0.82), width * between(rand, 0.55, 0.7), depth + 1);
+      yield* grow(px, py, pa + turn, len * between(rand, 0.62, 0.82), width * between(rand, 0.55, 0.7), depth + 1);
     }
   };
 
   const reach = Math.hypot(t.rx, t.ry) / Math.SQRT2;
   for (let i = 0; i < t.limbs; i++) {
     const a = t.from + ((i + 0.5 + gauss(rand) * 0.25) / t.limbs) * (t.to - t.from);
-    grow(t.tx, t.ty, a, reach * between(rand, 0.24, 0.32), 24 * t.s, 0);
+    yield* grow(t.tx, t.ty, a, reach * between(rand, 0.24, 0.32), 24 * t.s, 0);
   }
 
   // The middle of the crown is thick with leaves from branches you cannot see apart.
@@ -134,11 +147,15 @@ function paintTree(ctx: CanvasRenderingContext2D, t: Tree, rand: Rand) {
     const x = t.tx + Math.cos(a) * t.rx * f * edge(a);
     const y = t.ty - Math.sin(a) * t.ry * f * edge(a);
     leaves(x, y, a + gauss(rand) * 0.8, 7, 12 * t.s);
+    if (i % 40 === 39) yield;
   }
+
+  flush();
 
   // Sun flecks: light through small gaps in the leaves lands as soft round spots, all
   // stretched the same way by the low sun. Only a few, and small, behind the text.
   ctx.globalCompositeOperation = "destination-out";
+  const flecks = new Path2D();
   const sun = -0.5;
   for (let i = 0, n = 0; i < 3000 && n < t.flecks; i++) {
     const a = between(rand, t.from, t.to);
@@ -149,10 +166,10 @@ function paintTree(ctx: CanvasRenderingContext2D, t: Tree, rand: Rand) {
     if (behindText && rand() < 0.85) continue;
     n++;
     const r = between(rand, 2.5, behindText ? 4 : 9) * t.s;
-    ctx.beginPath();
-    ctx.ellipse(x, y, r * 1.45, r, sun, 0, Math.PI * 2);
-    ctx.fill();
+    flecks.moveTo(x + Math.cos(sun) * r * 1.45, y + Math.sin(sun) * r * 1.45);
+    flecks.ellipse(x, y, r * 1.45, r, sun, 0, Math.PI * 2);
   }
+  ctx.fill(flecks);
   ctx.globalCompositeOperation = "source-over";
 }
 
@@ -162,21 +179,39 @@ export function TreeShade() {
   const canvas = useRef<HTMLCanvasElement>(null);
   const soft = useRef<HTMLCanvasElement>(null);
 
+  const [ready, setReady] = useState(false);
+
   useEffect(() => {
+    // The tree is painted a slice per frame on a scratch canvas, then copied in whole, so
+    // the page never freezes and a half-painted tree never shows.
+    let raf = 0;
     const paint = () => {
+      cancelAnimationFrame(raf);
       const w = window.innerWidth;
       const h = window.innerHeight;
       const dpr = Math.min(2, window.devicePixelRatio || 1);
-      const c = canvas.current!;
-      c.width = Math.round((w + BLEED * 2) * dpr);
-      c.height = Math.round((h + BLEED * 2) * dpr);
-      const ctx = c.getContext("2d")!;
+      const scratch = document.createElement("canvas");
+      scratch.width = Math.round((w + BLEED * 2) * dpr);
+      scratch.height = Math.round((h + BLEED * 2) * dpr);
+      const ctx = scratch.getContext("2d")!;
       ctx.setTransform(dpr, 0, 0, dpr, BLEED * dpr, BLEED * dpr);
-      paintTree(ctx, treeFor(w, h), seeded(41));
-      const b = soft.current!;
-      b.width = c.width;
-      b.height = c.height;
-      b.getContext("2d")!.drawImage(c, 0, 0);
+      const job = paintTree(ctx, treeFor(w, h), seeded(41));
+      const slice = () => {
+        const end = performance.now() + SLICE_MS;
+        while (performance.now() < end) {
+          if (job.next().done) {
+            for (const c of [canvas.current!, soft.current!]) {
+              c.width = scratch.width;
+              c.height = scratch.height;
+              c.getContext("2d")!.drawImage(scratch, 0, 0);
+            }
+            setReady(true);
+            return;
+          }
+        }
+        raf = requestAnimationFrame(slice);
+      };
+      raf = requestAnimationFrame(slice);
     };
     paint();
     let timer = 0;
@@ -188,13 +223,14 @@ export function TreeShade() {
     return () => {
       window.removeEventListener("resize", onResize);
       window.clearTimeout(timer);
+      cancelAnimationFrame(raf);
     };
   }, []);
 
   return (
     <div
       aria-hidden
-      className="tree-sway pointer-events-none absolute"
+      className={`tree-sway pointer-events-none absolute transition-opacity duration-700 ${ready ? "opacity-100" : "opacity-0"}`}
       style={{ inset: -BLEED, transformOrigin: `${BLEED}px calc(100% - ${BLEED}px)` }}
     >
       <canvas ref={soft} className="absolute inset-0 size-full opacity-[0.34] blur-[14px]" />

@@ -400,6 +400,12 @@ export class PondLife {
     }
     this.last = performance.now();
     const loop = (now: number) => {
+      // At most 60 frames a second: the pond moves slowly, and screens that refresh 120 or
+      // 144 times a second would otherwise draw it twice as often for nothing.
+      if (now - this.last < 1000 / 60 - 2) {
+        this.raf = requestAnimationFrame(loop);
+        return;
+      }
       const dt = Math.min(0.05, (now - this.last) / 1000);
       this.last = now;
       this.update(dt);

@@ -191,7 +191,9 @@ function noiseTexture(size: number) {
 }
 
 // The 2D canvases the water is drawn from.
-export type Layers = Record<"painting" | "life" | "pads" | "rocks" | "plants" | "grass", HTMLCanvasElement>;
+// The painted layers of the first look (canvases or bitmaps), and the canvas the fish are
+// drawn on, uploaded every frame.
+export type Layers = Record<LookLayer, HTMLCanvasElement | ImageBitmap> & { life: HTMLCanvasElement };
 
 const TALL_REACH = 100; // px (at scale 1) from a root where a tall plant bends fully
 const SHORT_REACH = 18;

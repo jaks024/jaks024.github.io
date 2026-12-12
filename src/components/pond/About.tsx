@@ -122,8 +122,9 @@ function Part({ branch }: { branch: Branch }) {
           {branch.images.map((src) => (
             <li key={src}>
               <a href={src} target="_blank" rel="noreferrer" className="block overflow-hidden rounded-sm">
+                {/* A small square thumbnail; the link opens the full picture. */}
                 <Image
-                  src={src}
+                  src={src.replace("/art/", "/art/thumbs/")}
                   alt="Illustration by Jackson Ye"
                   width={160}
                   height={160}

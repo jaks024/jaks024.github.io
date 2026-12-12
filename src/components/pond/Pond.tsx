@@ -92,15 +92,7 @@ export function Pond() {
       );
     };
     const first = themeNow.current;
-    const roots = finish(paint(first));
     const still = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-    const pond = new PondLife(layout, prep(under.current!), prep(top.current!), dpr, still);
-    pond.setTheme(first);
-    setShown(first);
-    life.current = pond;
-
-    // The WebGL water shows the painting and the fish through moving water, with the pads
-    // and plants moving in the wind. The 2D canvases come back if WebGL is missing or lost.
     const gl = glass.current!;
     const sources = {
       painting: water.current!,
@@ -110,39 +102,78 @@ export function Pond() {
       plants: plants.current!,
       grass: grass.current!,
     };
+    const keys: LookLayer[] = ["painting", "pads", "rocks", "plants", "grass"];
+    // The painted layers become bitmaps off the main thread, which then upload quickly.
+    const bitmaps = async () => {
+      const maps = await Promise.all(keys.map((k) => createImageBitmap(sources[k], { premultiplyAlpha: "premultiply" })));
+      return Object.fromEntries(keys.map((k, i) => [k, maps[i]])) as Record<LookLayer, ImageBitmap>;
+    };
     const flat = (on: boolean) => {
       for (const c of Object.values(sources)) c.style.visibility = on ? "" : "hidden";
       gl.style.display = on ? "none" : "";
     };
-    let surface = still ? null : WaterSurface.create(gl, layout, sources, roots, THEMES[first], dpr);
-    flat(!surface);
-    pond.attach(surface);
+
+    let alive = true;
+    let raf = 0;
+    let pond: PondLife | null = null;
+    let surface: WaterSurface | null = null;
+    // Paints a theme a slice per frame, so the page never freezes while the pond is painted.
+    const sliced = <T,>(job: Generator<void, T>, done: (value: T) => void) => {
+      const slice = () => {
+        const end = performance.now() + BUDGET_MS;
+        while (performance.now() < end) {
+          const r = job.next();
+          if (r.done) return done(r.value);
+        }
+        raf = requestAnimationFrame(slice);
+      };
+      raf = requestAnimationFrame(slice);
+    };
     const onLost = () => {
       surface = null;
-      pond.attach(null);
+      pond?.attach(null);
       flat(true);
     };
     gl.addEventListener("webglcontextlost", onLost);
 
+    // The 2D canvases hold the painting of the current theme. Without WebGL they are what
+    // is seen; with it they are only the sources the water's textures are made from. The
+    // WebGL water shows the painting and the fish through moving water, with the pads and
+    // plants moving in the wind. The 2D canvases come back if WebGL is missing or lost.
+    sliced(paint(first), (roots) => {
+      raf = requestAnimationFrame(async () => {
+        pond = new PondLife(layout, prep(under.current!), prep(top.current!), dpr, still);
+        pond.setTheme(first);
+        life.current = pond;
+        const maps = still ? null : await bitmaps();
+        if (!alive) return maps && Object.values(maps).forEach((m) => m.close());
+        surface = maps ? WaterSurface.create(gl, layout, { ...maps, life: sources.life }, roots, THEMES[first], dpr) : null;
+        if (maps) Object.values(maps).forEach((m) => m.close());
+        flat(!surface);
+        pond.attach(surface);
+        setShown(first);
+        pond.start();
+        box.current!.dataset.ready = "true";
+        retheme.current?.(themeNow.current); // in case an object was opened while painting
+      });
+    });
+
     // A theme change paints the new theme a slice per frame (the water keeps showing the
     // old one meanwhile), then fades it in. Without WebGL it is painted at once.
     let wanted = first;
-    let raf = 0;
     const show = (t: ThemeId) => {
-      pond.setTheme(t);
+      pond?.setTheme(t);
       setShown(t);
     };
-    // The painted layers become bitmaps off the main thread, which then upload quickly.
     const pourIn = async (t: ThemeId) => {
-      const keys: LookLayer[] = ["painting", "pads", "rocks", "plants", "grass"];
-      const maps = await Promise.all(keys.map((k) => createImageBitmap(sources[k], { premultiplyAlpha: "premultiply" })));
-      if (t !== wanted || !surface) return maps.forEach((m) => m.close());
-      surface.retheme(Object.fromEntries(keys.map((k, i) => [k, maps[i]])) as Record<LookLayer, ImageBitmap>, THEMES[t], FADE);
-      maps.forEach((m) => m.close());
+      const maps = await bitmaps();
+      if (t !== wanted || !surface) return Object.values(maps).forEach((m) => m.close());
+      surface.retheme(maps, THEMES[t], FADE);
+      Object.values(maps).forEach((m) => m.close());
       show(t);
     };
     retheme.current = (t) => {
-      if (t === wanted) return;
+      if (t === wanted || !pond) return;
       wanted = t;
       cancelAnimationFrame(raf);
       const job = paint(t);
@@ -151,23 +182,12 @@ export function Pond() {
         show(t);
         return;
       }
-      const slice = () => {
-        const end = performance.now() + BUDGET_MS;
-        while (performance.now() < end) {
-          if (job.next().done) {
-            void pourIn(t);
-            return;
-          }
-        }
-        raf = requestAnimationFrame(slice);
-      };
-      raf = requestAnimationFrame(slice);
+      sliced(job, () => void pourIn(t));
     };
 
-    pond.start();
-    box.current!.dataset.ready = "true";
     return () => {
-      pond.stop();
+      alive = false;
+      pond?.stop();
       cancelAnimationFrame(raf);
       gl.removeEventListener("webglcontextlost", onLost);
       surface?.dispose();
