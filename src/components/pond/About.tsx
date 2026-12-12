@@ -8,7 +8,18 @@ import { EASE_OUT } from "@/lib/motion";
 import { when } from "./format";
 import { TreeShade } from "./TreeShade";
 
-type Props = { open: boolean; branch: Branch | null; onShow: () => void; onHide: () => void };
+type Props = {
+  open: boolean;
+  branch: Branch | null;
+  onShow: () => void;
+  onHide: () => void;
+  show: boolean; // false until the pond is painted
+  treeDelay: number; // seconds after that before the tree shadow comes in
+  textDelay: number; // and before the text does
+};
+// Hidden things also take no clicks; visibility switches only once the fade starts.
+const SHOWN = "visible opacity-100";
+const HIDDEN = "invisible opacity-0";
 
 const FADE = { duration: 0.35, ease: EASE_OUT };
 const SWAP = { duration: 0.22, ease: EASE_OUT };
@@ -20,13 +31,20 @@ const QUIET = "cursor-pointer border-b border-[#c4bcab]/30 text-xs text-[#c4bcab
 // The panel in the bottom-left corner, in the shadow of a tree. It shows the intro, or the
 // part of my life whose object was clicked in the pond. The shadow always stays; "hide"
 // folds the text down to its title, with "show" to bring it back.
-export function About({ open, branch, onShow, onHide }: Props) {
+export function About({ open, branch, onShow, onHide, show, treeDelay, textDelay }: Props) {
   const title = branch ? branch.title : profile.name;
   return (
     <>
-      <div className="pointer-events-none absolute inset-0 z-10">
+      <div
+        className={`pointer-events-none absolute inset-0 z-10 transition-[opacity,visibility] duration-1000 ${show ? SHOWN : HIDDEN}`}
+        style={{ transitionDelay: `${treeDelay}s` }}
+      >
         <TreeShade />
       </div>
+      <div
+        className={`transition-[opacity,visibility] duration-700 ${show ? SHOWN : HIDDEN}`}
+        style={{ transitionDelay: `${textDelay}s` }}
+      >
       <AnimatePresence initial={false}>
       {open ? (
         <motion.div
@@ -90,6 +108,7 @@ export function About({ open, branch, onShow, onHide }: Props) {
         </motion.div>
       )}
       </AnimatePresence>
+      </div>
     </>
   );
 }

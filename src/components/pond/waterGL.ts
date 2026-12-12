@@ -1,6 +1,7 @@
 import { type Layout, type Roots, shoreDist } from "./scene";
 import type { Theme } from "./themes";
 import { seeded } from "./paint";
+import { INTRO, reveal } from "./intro";
 
 // The water surface, drawn with WebGL. It takes the painted pond and the fish layer as
 // textures and bends them with a height field: wind from a tiling noise texture, plus a
@@ -47,7 +48,16 @@ uniform float uSheen;
 uniform float uClouds;
 uniform float uAlpha;
 uniform float uPadMax;
+// How far each layer has soaked in during the opening: water, land, rocks, plants; then
+// pads and fish.
+uniform vec4 uReveal;
+uniform vec2 uReveal2;
 varying vec2 vUv;
+
+// A layer soaks in through blotches, the way a wash spreads into wet paper.
+float soak(float p, float n) {
+  return smoothstep(n - 0.12, n + 0.12, p * 1.3 - 0.15);
+}
 
 void main() {
   vec2 uv = vUv;
@@ -75,14 +85,20 @@ void main() {
   vec2 off = g * 9.0 / uSize;
   vec4 paint = texture2D(uWater, uv + off);
   vec3 water = paint.rgb + uPaper * (1.0 - paint.a);
-  vec4 life = texture2D(uLife, uv + off * 1.5);
+  // The opening: the water is washed in first, then the land, each through blotches
+  // with a slightly darker wet edge.
+  vec2 sp = uv * uSize / uScale;
+  float blot = texture2D(uNoise, sp / 420.0).b * 0.65 + texture2D(uNoise, sp / 90.0 + 0.5).b * 0.35;
+  float washed = mix(soak(uReveal.y, blot), soak(uReveal.x, blot), mask);
+  water = mix(uPaper, water * (1.0 - 0.1 * washed * (1.0 - washed) * 4.0), washed);
+  vec4 life = texture2D(uLife, uv + off * 1.5) * soak(uReveal2.y, blot);
   vec3 col = water * (1.0 - life.a) + life.rgb * uFish;
 
   // Wind-roughened water reflects more sky, so gusts show as drifting lighter patches.
-  col += uLight * 0.92 * smoothstep(0.45, 1.15, gust) * 0.06 * uSheen * mask;
+  col += uLight * 0.92 * smoothstep(0.45, 1.15, gust) * 0.06 * uSheen * mask * washed;
 
   float lit = dot(g, vec2(-0.6, -0.8));
-  col += uLight * (lit * 0.09 + smoothstep(0.2, 0.6, lit) * 0.14) * mask;
+  col += uLight * (lit * 0.09 + smoothstep(0.2, 0.6, lit) * 0.14) * mask * washed;
 
   // Lily pads bob back and forth downwind. Ripples push each pad as a whole: the
   // ripple texture's G and B hold how far the pad over this spot has been pushed.
@@ -90,10 +106,10 @@ void main() {
   float bob = sin(uTime * 0.9 + drift.x * 4.0);
   vec2 pushed = (texture2D(uRipple, uv).gb * 255.0 - 128.0) / 127.0 * uPadMax;
   vec2 padOff = (uWind * (gust * 1.2 + bob * 2.2) + drift * 1.5) * uScale + pushed;
-  vec4 pads = texture2D(uPads, uv - padOff / uSize);
+  vec4 pads = texture2D(uPads, uv - padOff / uSize) * soak(uReveal2.x, blot);
   col = col * (1.0 - pads.a) + pads.rgb;
 
-  vec4 rocks = texture2D(uRocks, uv);
+  vec4 rocks = texture2D(uRocks, uv) * soak(uReveal.z, blot);
   col = col * (1.0 - rocks.a) + rocks.rgb;
 
   // Plants swing back and forth downwind from their roots. Gusts roll across as waves,
@@ -114,6 +130,9 @@ void main() {
   vec2 bendS = uWind * (0.3 + 0.4 * landGust + (0.55 + 0.5 * landGust) * swingS) + side * 0.2 * jitter.x;
   vec4 grass = texture2D(uGrass, uv - bendS * field.g * 6.5 * uScale / uSize);
 
+  float grown = soak(uReveal.w, blot);
+  grass *= grown;
+  plants *= grown;
   col = col * (1.0 - grass.a) + grass.rgb;
   col = col * (1.0 - plants.a) + plants.rgb;
 
@@ -123,7 +142,7 @@ void main() {
   float cloud = texture2D(uNoise, cp + 0.13).b * 0.7 + texture2D(uNoise, cp * 2.3 + 0.61).b * 0.3;
   float clear = 0.7 + 0.24 * (0.5 + 0.5 * sin(uTime * 0.052 - 1.2));
   float shade = min(1.0, smoothstep(clear, clear + 0.1, cloud) * uClouds);
-  col *= mix(vec3(1.0), vec3(0.66, 0.71, 0.82), shade * 0.9);
+  col *= mix(vec3(1.0), vec3(0.66, 0.71, 0.82), shade * 0.9 * washed);
 
   gl_FragColor = vec4(col, uAlpha);
 }`;
@@ -250,6 +269,8 @@ export class WaterSurface {
   private padMax: number;
   private locs = new Map<string, WebGLUniformLocation | null>();
   private time = 0;
+  private born = -1; // the time of the first frame, when the opening starts
+  private static opened = false; // the opening plays once, not again after a resize
 
   // Returns null where WebGL is missing or too small for the painting.
   static create(canvas: HTMLCanvasElement, l: Layout, layers: Layers, roots: Roots, theme: Theme, dpr: number) {
@@ -403,23 +424,24 @@ export class WaterSurface {
     this.looks.push({ tex, theme, from: this.time, fade });
   }
 
+  private loc(name: string) {
+    if (!this.locs.has(name)) this.locs.set(name, this.gl.getUniformLocation(this.program, name));
+    return this.locs.get(name)!;
+  }
+
   private draw(look: Look, alpha: number) {
-    const { gl, program } = this;
+    const { gl } = this;
     LOOK_UNITS.forEach(([unit], i) => {
       gl.activeTexture(gl.TEXTURE0 + unit);
       gl.bindTexture(gl.TEXTURE_2D, look.tex[i]);
     });
     const t = look.theme;
-    const loc = (name: string) => {
-      if (!this.locs.has(name)) this.locs.set(name, gl.getUniformLocation(program, name));
-      return this.locs.get(name)!;
-    };
-    const rgb = (name: string, [r, g, b]: readonly number[]) => gl.uniform3f(loc(name), r / 255, g / 255, b / 255);
+    const rgb = (name: string, [r, g, b]: readonly number[]) => gl.uniform3f(this.loc(name), r / 255, g / 255, b / 255);
     rgb("uPaper", t.paper);
     rgb("uFish", t.fish);
     rgb("uLight", t.light);
-    gl.uniform1f(loc("uSheen"), t.sheen);
-    gl.uniform1f(loc("uClouds"), t.clouds);
+    gl.uniform1f(this.loc("uSheen"), t.sheen);
+    gl.uniform1f(this.loc("uClouds"), t.clouds);
     gl.uniform1f(this.uAlpha, alpha);
     gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
   }
@@ -519,6 +541,15 @@ export class WaterSurface {
     gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, true);
     gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, this.life);
     gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
+
+    // The opening paints the layers in one at a time.
+    if (this.born < 0) {
+      this.born = WaterSurface.opened ? -1e9 : time;
+      WaterSurface.opened = true;
+    }
+    const t = time - this.born;
+    gl.uniform4f(this.loc("uReveal"), reveal(INTRO.water, t), reveal(INTRO.land, t), reveal(INTRO.rocks, t), reveal(INTRO.plants, t));
+    gl.uniform2f(this.loc("uReveal2"), reveal(INTRO.pads, t), reveal(INTRO.life, t));
 
     // The wind turns slowly between east-southeast and south-southeast.
     const a = 0.55 + 0.35 * Math.sin(time * 0.04);

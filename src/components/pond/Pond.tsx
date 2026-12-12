@@ -8,6 +8,7 @@ import { About } from "./About";
 import { PondLife } from "./life";
 import { NOTE_TILT, finish, makeLayout, paintObject, paintSurface, paintWater } from "./scene";
 import { THEMES, type ThemeId } from "./themes";
+import { INTRO, OBJECT_STEP } from "./intro";
 import { type LookLayer, WaterSurface } from "./waterGL";
 
 // The screen size the pond is painted for. Small height changes (a phone's address bar
@@ -62,6 +63,12 @@ export function Pond() {
   const [openId, setOpenId] = useState<string | null>(null);
   const [about, setAbout] = useState(true);
   const [shown, setShown] = useState<ThemeId>("day"); // the theme the pond has changed to
+  // The opening paints the pond in one layer at a time, then the objects, the tree and the
+  // text. With reduced motion everything comes in at once.
+  const [ready, setReady] = useState(false);
+  const [quick, setQuick] = useState(false);
+  const at = (s: number) => (quick ? 0 : s);
+  const after = (s: number) => ({ transitionDelay: `${at(s)}s` });
   const branch = branches.find((b) => b.id === openId) ?? null;
   const theme: ThemeId = branch?.theme ?? "day";
   const themeNow = useRef(theme); // read when the pond is repainted for a new screen size
@@ -154,6 +161,8 @@ export function Pond() {
         setShown(first);
         pond.start();
         box.current!.dataset.ready = "true";
+        setQuick(still);
+        setReady(true);
         retheme.current?.(themeNow.current); // in case an object was opened while painting
       });
     });
@@ -212,20 +221,24 @@ export function Pond() {
           life.current?.tap(e.clientX, e.clientY);
         }}
       >
+        {/* Without WebGL these canvases are seen, and each fades in at its turn. With it,
+            the water draws them and soaks each layer in itself. */}
         <canvas ref={water} aria-hidden className={CANVAS} />
-        <canvas ref={under} aria-hidden className={CANVAS} />
-        <canvas ref={pads} aria-hidden className={CANVAS} />
-        <canvas ref={rocks} aria-hidden className={CANVAS} />
-        <canvas ref={grass} aria-hidden className={CANVAS} />
-        <canvas ref={plants} aria-hidden className={CANVAS} />
+        <canvas ref={under} aria-hidden className={CANVAS} style={after(INTRO.life[0])} />
+        <canvas ref={pads} aria-hidden className={CANVAS} style={after(INTRO.pads[0])} />
+        <canvas ref={rocks} aria-hidden className={CANVAS} style={after(INTRO.rocks[0])} />
+        <canvas ref={grass} aria-hidden className={CANVAS} style={after(INTRO.plants[0])} />
+        <canvas ref={plants} aria-hidden className={CANVAS} style={after(INTRO.plants[0])} />
         <canvas ref={glass} aria-hidden className={CANVAS} style={{ display: "none" }} />
-        <canvas ref={top} aria-hidden className={CANVAS} />
+        <canvas ref={top} aria-hidden className={CANVAS} style={after(INTRO.life[0])} />
 
         {layout && (
           <Floater
             kind="note"
             ariaLabel={`About ${profile.name}`}
             index={0}
+            show={ready}
+            delay={at(INTRO.objects)}
             x={layout.note.x}
             y={layout.note.y}
             size={layout.objectSize * 1.15}
@@ -252,6 +265,8 @@ export function Pond() {
               kind={b.object}
               ariaLabel={`Open ${b.title}`}
               index={i + 1}
+              show={ready}
+              delay={at(INTRO.objects + (i + 1) * OBJECT_STEP)}
               x={layout.spots[i].x}
               y={layout.spots[i].y}
               size={layout.objectSize}
@@ -264,7 +279,15 @@ export function Pond() {
             />
           ))}
 
-        <About open={about} branch={branch} onShow={() => setAbout(true)} onHide={() => setAbout(false)} />
+        <About
+          open={about}
+          branch={branch}
+          onShow={() => setAbout(true)}
+          onHide={() => setAbout(false)}
+          show={ready}
+          treeDelay={at(INTRO.tree)}
+          textDelay={at(INTRO.text)}
+        />
       </div>
     </MotionConfig>
   );
@@ -274,6 +297,8 @@ type FloaterProps = {
   kind: PondObject | "note";
   ariaLabel: string;
   index: number;
+  show: boolean; // false until the pond is painted
+  delay: number; // seconds to wait after that
   x: number;
   y: number;
   size: number;
@@ -285,7 +310,7 @@ type FloaterProps = {
 
 // One object bobbing on the water. Hovering stirs the water; clicking shows its part of my
 // life in the corner panel.
-function Floater({ kind, ariaLabel, index, x, y, size, dim, onNear, onOpen, children }: FloaterProps) {
+function Floater({ kind, ariaLabel, index, show, delay, x, y, size, dim, onNear, onOpen, children }: FloaterProps) {
   const art = useRef<HTMLCanvasElement>(null);
 
   useEffect(() => {
@@ -308,8 +333,8 @@ function Floater({ kind, ariaLabel, index, x, y, size, dim, onNear, onOpen, chil
       className="group/obj absolute cursor-pointer rounded-full outline-none transition-[filter] duration-[1400ms] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-dashed focus-visible:outline-[rgb(42_39_35/0.6)]"
       style={{ left: x - size / 2, top: y - size / 2, width: size, height: size, filter: dim }}
       initial={{ opacity: 0, scale: 0.7 }}
-      animate={{ opacity: 1, scale: 1 }}
-      transition={{ delay: 0.5 + index * 0.12, duration: 0.7, ease: EASE_OUT }}
+      animate={show ? { opacity: 1, scale: 1 } : { opacity: 0, scale: 0.7 }}
+      transition={{ delay, duration: 0.7, ease: EASE_OUT }}
     >
       <motion.span
         className="block size-full"
