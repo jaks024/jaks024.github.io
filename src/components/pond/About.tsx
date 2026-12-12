@@ -5,14 +5,19 @@ import { AnimatePresence, motion } from "motion/react";
 import { type Branch, links, profile } from "@/content";
 import { EASE_OUT } from "@/lib/motion";
 import { when } from "./format";
+import { TreeShade } from "./TreeShade";
 
 type Props = { open: boolean; branch: Branch | null; onShow: () => void; onHide: () => void };
 
 const FADE = { duration: 0.35, ease: EASE_OUT };
 const SWAP = { duration: 0.22, ease: EASE_OUT };
+const CLEAR = { w: 460, h: 520 }; // roughly where the panel's text sits, kept free of sun spots
+// A quiet text button, like the links: no box, just lighter on hover.
+const QUIET = "cursor-pointer text-xs text-[#a9a190] underline decoration-[#a9a190]/30 underline-offset-4 transition-colors hover:text-[#eee8da] hover:decoration-[#eee8da]/60";
 
-// The panel in the bottom-left corner, on a dark wash. It shows the intro, or the part of
-// my life whose object was clicked in the pond. "show pond" folds it into a small button.
+// The panel in the bottom-left corner, in the shadow of a tree. It shows the intro, or the
+// part of my life whose object was clicked in the pond. "hide" folds it into a small
+// shadow in the corner that brings it back.
 export function About({ open, branch, onShow, onHide }: Props) {
   const title = branch ? branch.title : profile.name;
   return (
@@ -26,7 +31,7 @@ export function About({ open, branch, onShow, onHide }: Props) {
           exit={{ opacity: 0 }}
           transition={FADE}
         >
-          <div className="about-shade absolute inset-0" />
+          <TreeShade keepClear={CLEAR} />
           <motion.section
             data-solid
             aria-label={title}
@@ -48,12 +53,8 @@ export function About({ open, branch, onShow, onHide }: Props) {
               >
                 <div className="flex items-center justify-between gap-4">
                   <h1 className="text-2xl font-semibold tracking-tight">{title}</h1>
-                  <button
-                    type="button"
-                    onClick={onHide}
-                    className="shrink-0 cursor-pointer rounded-full border border-[#eee8da]/30 px-3 py-1 text-xs transition-colors hover:bg-[#eee8da]/10"
-                  >
-                    Show pond
+                  <button type="button" onClick={onHide} className={`shrink-0 ${QUIET}`}>
+                    hide
                   </button>
                 </div>
                 <div className="about-scroll mt-3 overflow-y-auto pb-2 pr-3 text-sm leading-relaxed">
@@ -64,19 +65,25 @@ export function About({ open, branch, onShow, onHide }: Props) {
           </motion.section>
         </motion.div>
       ) : (
-        <motion.button
+        <motion.div
           key="pill"
-          type="button"
-          data-solid
-          onClick={onShow}
-          className="absolute bottom-5 left-5 z-10 cursor-pointer rounded-full bg-[rgb(12_24_26/0.82)] px-4 py-2 text-sm text-[#eee8da] shadow-[0_8px_24px_rgb(12_24_26/0.3)] transition-colors hover:bg-[rgb(12_24_26/0.92)]"
-          initial={{ opacity: 0, y: 10 }}
-          animate={{ opacity: 1, y: 0 }}
-          exit={{ opacity: 0, y: 10 }}
+          className="pointer-events-none absolute inset-0 z-10"
+          initial={{ opacity: 0 }}
+          animate={{ opacity: 1 }}
+          exit={{ opacity: 0 }}
           transition={FADE}
         >
-          {branch ? branch.title : "About me"}
-        </motion.button>
+          <TreeShade small />
+          <button
+            type="button"
+            data-solid
+            onClick={onShow}
+            className="about-text pointer-events-auto absolute bottom-6 left-6 cursor-pointer text-left text-[#eee8da] sm:bottom-8 sm:left-8"
+          >
+            <span className="block text-base font-semibold tracking-tight">{branch ? branch.title : profile.name}</span>
+            <span className="text-xs text-[#a9a190] underline decoration-[#a9a190]/30 underline-offset-4">show</span>
+          </button>
+        </motion.div>
       )}
     </AnimatePresence>
   );

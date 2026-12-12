@@ -41,21 +41,37 @@ button {
   scrollbar-color: rgb(42 39 35 / 0.25) transparent;
 }
 
-/* The dark wash behind the info panel: from the bottom on phones, from the
-   bottom-left corner on wider screens. */
-.about-shade {
-  background: linear-gradient(to top, rgb(12 24 26 / 0.95) 0%, rgb(12 24 26 / 0.88) 40%, rgb(12 24 26 / 0.5) 56%, transparent 72%);
+/* The tree shadow behind the info panel sways from the corner the tree stands in.
+   The stray branches at its edge swing a little more, and out of step. */
+.tree-sway,
+.tree-sway-strays {
+  transform-origin: 0 100%;
 }
 
-@media (min-width: 640px) {
-  .about-shade {
-    background: radial-gradient(
-      ellipse 900px 1250px at 0% 100%,
-      rgb(12 24 26 / 0.95) 0%,
-      rgb(12 24 26 / 0.9) 48%,
-      rgb(12 24 26 / 0.55) 68%,
-      transparent 88%
-    );
+@media (prefers-reduced-motion: no-preference) {
+  .tree-sway {
+    animation: tree-sway 7s ease-in-out infinite alternate;
+  }
+  .tree-sway-strays {
+    animation: tree-sway-strays 4.6s ease-in-out infinite alternate;
+  }
+}
+
+@keyframes tree-sway {
+  from {
+    transform: rotate(-0.35deg) translate(-2px, 1px);
+  }
+  to {
+    transform: rotate(0.45deg) translate(3px, -1px);
+  }
+}
+
+@keyframes tree-sway-strays {
+  from {
+    transform: rotate(-0.8deg) translate(-4px, 2px);
+  }
+  to {
+    transform: rotate(0.9deg) translate(5px, -2px);
   }
 }
 
