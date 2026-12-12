@@ -206,7 +206,8 @@ export function makeLayout(w: number, h: number): Layout {
     const y = between(rand, 0, h);
     if (room(l, x, y) < r + 18 * s) continue;
     if (floaters.some((o) => Math.hypot(o.x - x, o.y - y) < r + objectSize * 0.65)) continue;
-    if (l.pads.some((o) => Math.hypot(o.x - x, o.y - y) < r + o.r + 14 * s)) continue;
+    // Far enough apart that two pads pushed toward each other never meet.
+    if (l.pads.some((o) => Math.hypot(o.x - x, o.y - y) < r + o.r + 36 * s)) continue;
     l.pads.push({ x, y, r, rot: rand() * Math.PI * 2, flower: false });
   }
   // A lotus on the two smallest pads. Frogs use the others.

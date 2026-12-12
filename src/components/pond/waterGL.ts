@@ -69,6 +69,10 @@ void main() {
   vec2 p = px / 240.0;
   vec3 col;
 
+  // Gusts of wind drift across the water; the waves and the lily pads both feel them.
+  float gust = texture2D(uNoise, p * 0.15 - uWind * uTime * 0.012).b;
+  gust = 0.2 + 0.95 * smoothstep(0.35, 0.8, gust);
+
   if (mask > 0.0) {
     // Ripples: the slope of the simulated height field.
     float l = texture2D(uRipple, uv - vec2(uTexel.x, 0.0)).r;
@@ -78,8 +82,6 @@ void main() {
     vec2 g = vec2(r - l, d - u) * 14.0;
 
     // Wind: two layers of small waves running downwind, stronger inside drifting gusts.
-    float gust = texture2D(uNoise, p * 0.15 - uWind * uTime * 0.012).b;
-    gust = 0.2 + 0.95 * smoothstep(0.35, 0.8, gust);
     vec2 n1 = texture2D(uNoise, p - uWind * uTime * 0.045).rg * 2.0 - 1.0;
     vec2 n2 = texture2D(uNoise, p * 2.7 - uWind * uTime * 0.11 + 0.37).rg * 2.0 - 1.0;
     g += (n1 * 0.55 + n2 * 0.45) * 0.4 * gust;
@@ -95,19 +97,23 @@ void main() {
     col += uLight * 0.92 * smoothstep(0.45, 1.15, gust) * 0.06 * uSheen * mask;
     float lit = dot(g, vec2(-0.6, -0.8));
     col += uLight * (lit * 0.09 + smoothstep(0.2, 0.6, lit) * 0.14) * mask;
+  } else {
+    // Land holds still: no ripples, waves or fish to work out.
+    vec4 paint = texture2D(uWater, uv);
+    col = paint.rgb + uPaper * (1.0 - paint.a);
+  }
 
-    // Lily pads bob back and forth downwind. Ripples push each pad as a whole: the
-    // ripple texture's G and B hold how far the pad over this spot has been pushed.
+  // Lily pads bob back and forth downwind. Ripples push each pad as a whole: around each
+  // pad, the ripple texture's G and B hold how far it has been pushed, and A marks the
+  // area it can move over. This runs on land too, for pads close to the shore.
+  vec4 rip = texture2D(uRipple, uv);
+  if (rip.a > 0.0) {
     vec2 drift = texture2D(uNoise, p * 0.08 - uWind * uTime * 0.006).rg * 2.0 - 1.0;
     float bob = sin(uTime * 0.9 + drift.x * 4.0);
-    vec2 pushed = (texture2D(uRipple, uv).gb * 255.0 - 128.0) / 127.0 * uPadMax;
+    vec2 pushed = (rip.gb * 255.0 - 128.0) / 127.0 * uPadMax;
     vec2 padOff = (uWind * (gust * 1.2 + bob * 2.2) + drift * 1.5) * uScale + pushed;
     vec4 pads = texture2D(uPads, uv - padOff / uSize);
     col = col * (1.0 - pads.a) + pads.rgb;
-  } else {
-    // Land holds still: no ripples, waves, fish or pads to work out.
-    vec4 paint = texture2D(uWater, uv);
-    col = paint.rgb + uPaper * (1.0 - paint.a);
   }
 
   vec4 rocks = texture2D(uRocks, uv);
@@ -340,23 +346,35 @@ export class WaterSurface {
     this.ch = l.h / this.H;
     this.cur = new Float32Array(this.W * this.H);
     this.prev = new Float32Array(this.W * this.H);
-    // R holds the ripple height; G and B the push of the lily pad over each cell.
+    // R holds the ripple height; G and B the push of the lily pad over each cell; A marks
+    // the cells some pad can move over.
     this.bytes = new Uint8Array(this.W * this.H * 4).fill(128);
+    for (let k = 3; k < this.bytes.length; k += 4) this.bytes[k] = 0;
     this.padMax = PAD_MAX * l.s;
     this.padShift = new Float32Array(l.pads.length * 2);
     this.padVel = new Float32Array(l.pads.length * 2);
-    // Each pad owns the cells it can move over, with a margin so the texture's
-    // smoothing never reaches the pad itself.
-    this.pads = l.pads.map((p) => {
-      const reach = p.r + this.padMax + CELL * 1.5;
-      const cells: number[] = [];
+    // Each pad owns the cells it can move over, with a margin so the texture's smoothing
+    // never reaches the pad itself. Where two pads could reach the same cell, it goes to
+    // the pad whose edge is nearer, so no part of a pad moves with its neighbour.
+    const owner = new Int32Array(this.W * this.H).fill(-1);
+    const gap = new Float32Array(this.W * this.H).fill(Infinity);
+    l.pads.forEach((p, n) => {
+      const reach = p.r + this.padMax + CELL * 2.5;
       for (let j = Math.max(0, Math.floor((p.y - reach) / this.ch)); j <= Math.min(this.H - 1, Math.ceil((p.y + reach) / this.ch)); j++) {
         for (let i = Math.max(0, Math.floor((p.x - reach) / this.cw)); i <= Math.min(this.W - 1, Math.ceil((p.x + reach) / this.cw)); i++) {
-          if (Math.hypot((i + 0.5) * this.cw - p.x, (j + 0.5) * this.ch - p.y) < reach) cells.push(j * this.W + i);
+          const d = Math.hypot((i + 0.5) * this.cw - p.x, (j + 0.5) * this.ch - p.y);
+          const k = j * this.W + i;
+          if (d < reach && d - p.r < gap[k]) {
+            gap[k] = d - p.r;
+            owner[k] = n;
+          }
         }
       }
-      return { x: p.x, y: p.y, r: p.r, cells: Int32Array.from(cells) };
     });
+    const owned: number[][] = l.pads.map(() => []);
+    owner.forEach((n, k) => n >= 0 && owned[n].push(k));
+    this.pads = l.pads.map((p, n) => ({ x: p.x, y: p.y, r: p.r, cells: Int32Array.from(owned[n]) }));
+    for (const p of this.pads) for (const k of p.cells) this.bytes[k * 4 + 3] = 255;
     // Land cells hold still. The field packs the two bend fields and the water mask,
     // which is 0 on land and rises to 1 a little way into the water.
     this.land = new Uint8Array(this.W * this.H);
