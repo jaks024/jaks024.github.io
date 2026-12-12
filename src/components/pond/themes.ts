@@ -21,7 +21,6 @@ export type Theme = {
   shadow: RGB;
   rim: RGB; // the shallow water along the shore
   depths: [RGB, RGB, RGB]; // deeper and deeper water
-  sky: RGB; // light reflected on the water
   pads: RGB[];
   padHi: RGB;
   vein: RGB;
@@ -87,7 +86,6 @@ const day: Theme = {
     [70, 124, 142],
     [48, 96, 124],
   ],
-  sky: [236, 246, 242],
   pads: [
     [96, 140, 78],
     [108, 150, 82],
@@ -153,7 +151,6 @@ const summer: Theme = {
     [48, 140, 154],
     [30, 104, 136],
   ],
-  sky: [246, 252, 244],
   pads: [
     [78, 150, 70],
     [94, 162, 76],
@@ -221,7 +218,6 @@ const fall: Theme = {
     [88, 116, 132],
     [62, 90, 114],
   ],
-  sky: [238, 238, 232],
   pads: [
     [136, 140, 72],
     [152, 146, 78],
@@ -296,7 +292,6 @@ const night: Theme = {
     [16, 38, 64],
     [10, 26, 50],
   ],
-  sky: [58, 84, 112],
   pads: [
     [40, 78, 58],
     [46, 86, 62],

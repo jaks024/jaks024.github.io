@@ -114,3 +114,47 @@ button {
     animation: none;
   }
 }
+
+/* The opening: a spinner while the pond is painted, shown only if that takes a moment,
+   then a drop of ink-blue water falling into the middle. */
+.pond-spinner,
+.pond-drop {
+  position: absolute;
+  left: -11px;
+  top: -11px;
+  width: 22px;
+  height: 22px;
+  border-radius: 9999px;
+}
+
+.pond-spinner {
+  border: 2px solid rgb(42 39 35 / 0.45);
+  border-right-color: transparent;
+  opacity: 0;
+  animation:
+    pond-spin 0.9s linear infinite,
+    pond-appear 0.3s ease-out 0.35s forwards;
+}
+
+.pond-drop {
+  background: radial-gradient(circle at 35% 35%, rgb(214 232 238), rgb(84 128 150) 55%, rgb(52 86 108));
+  box-shadow: 0 0 0 1px rgb(52 86 108 / 0.25);
+}
+
+@keyframes pond-spin {
+  to {
+    transform: rotate(1turn);
+  }
+}
+
+@keyframes pond-appear {
+  to {
+    opacity: 1;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .pond-spinner {
+    animation: pond-appear 0.3s ease-out 0.35s forwards;
+  }
+}

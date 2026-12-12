@@ -8,7 +8,7 @@ import { About } from "./About";
 import { PondLife } from "./life";
 import { NOTE_TILT, finish, makeLayout, paintObject, paintSurface, paintWater } from "./scene";
 import { THEMES, type ThemeId } from "./themes";
-import { INTRO, OBJECT_STEP } from "./intro";
+import { DROP, SPREAD, SPREAD_EASE, TEXT, TREE, rippleFar, rippleReaches } from "./intro";
 import { type LookLayer, WaterSurface } from "./waterGL";
 
 // The screen size the pond is painted for. Small height changes (a phone's address bar
@@ -63,12 +63,19 @@ export function Pond() {
   const [openId, setOpenId] = useState<string | null>(null);
   const [about, setAbout] = useState(true);
   const [shown, setShown] = useState<ThemeId>("day"); // the theme the pond has changed to
-  // The opening paints the pond in one layer at a time, then the objects, the tree and the
-  // text. With reduced motion everything comes in at once.
+  // The opening: a spinner while the pond is painted, then a drop falls in the middle and
+  // its ripple reveals the pond; the objects come up as it reaches them, then the tree and
+  // the text. With reduced motion everything comes in at once.
   const [ready, setReady] = useState(false);
   const [quick, setQuick] = useState(false);
   const at = (s: number) => (quick ? 0 : s);
-  const after = (s: number) => ({ transitionDelay: `${at(s)}s` });
+  const far = layout ? rippleFar(layout.w, layout.h) : 0;
+  const reaches = (x: number, y: number) => (layout ? at(rippleReaches(Math.hypot(x - layout.w / 2, y - layout.h / 2), far) + 0.05) : 0);
+  // Without WebGL the painted canvases are seen; they are revealed by the same ripple.
+  const revealed = {
+    clipPath: `circle(${ready ? far : 0}px at 50% 50%)`,
+    transition: quick ? "none" : `clip-path ${SPREAD}s ${SPREAD_EASE} ${DROP}s`,
+  };
   const branch = branches.find((b) => b.id === openId) ?? null;
   const theme: ThemeId = branch?.theme ?? "day";
   const themeNow = useRef(theme); // read when the pond is repainted for a new screen size
@@ -221,16 +228,30 @@ export function Pond() {
           life.current?.tap(e.clientX, e.clientY);
         }}
       >
-        {/* Without WebGL these canvases are seen, and each fades in at its turn. With it,
-            the water draws them and soaks each layer in itself. */}
-        <canvas ref={water} aria-hidden className={CANVAS} />
-        <canvas ref={under} aria-hidden className={CANVAS} style={after(INTRO.life[0])} />
-        <canvas ref={pads} aria-hidden className={CANVAS} style={after(INTRO.pads[0])} />
-        <canvas ref={rocks} aria-hidden className={CANVAS} style={after(INTRO.rocks[0])} />
-        <canvas ref={grass} aria-hidden className={CANVAS} style={after(INTRO.plants[0])} />
-        <canvas ref={plants} aria-hidden className={CANVAS} style={after(INTRO.plants[0])} />
+        {/* Without WebGL these canvases are seen. With it, the water draws them and shows
+            the opening's ripple itself. */}
+        <canvas ref={water} aria-hidden className={CANVAS} style={revealed} />
+        <canvas ref={under} aria-hidden className={CANVAS} style={revealed} />
+        <canvas ref={pads} aria-hidden className={CANVAS} style={revealed} />
+        <canvas ref={rocks} aria-hidden className={CANVAS} style={revealed} />
+        <canvas ref={grass} aria-hidden className={CANVAS} style={revealed} />
+        <canvas ref={plants} aria-hidden className={CANVAS} style={revealed} />
         <canvas ref={glass} aria-hidden className={CANVAS} style={{ display: "none" }} />
-        <canvas ref={top} aria-hidden className={CANVAS} style={after(INTRO.life[0])} />
+        <canvas ref={top} aria-hidden className={CANVAS} style={revealed} />
+
+        {/* The spinner turns while the pond is painted (it shows only if that takes a
+            moment); then the drop falls away from us into the middle of the pond. */}
+        <div aria-hidden className="pointer-events-none absolute left-1/2 top-1/2 z-20">
+          {!ready && <span className="pond-spinner" />}
+          {ready && !quick && (
+            <motion.span
+              className="pond-drop"
+              initial={{ scale: 2.4, opacity: 0 }}
+              animate={{ scale: [2.4, 0.35], opacity: [0, 0.9, 0.9, 0] }}
+              transition={{ duration: DROP, ease: "easeIn", opacity: { duration: DROP, times: [0, 0.2, 0.9, 1] } }}
+            />
+          )}
+        </div>
 
         {layout && (
           <Floater
@@ -238,7 +259,7 @@ export function Pond() {
             ariaLabel={`About ${profile.name}`}
             index={0}
             show={ready}
-            delay={at(INTRO.objects)}
+            delay={reaches(layout.note.x, layout.note.y)}
             x={layout.note.x}
             y={layout.note.y}
             size={layout.objectSize * 1.15}
@@ -266,7 +287,7 @@ export function Pond() {
               ariaLabel={`Open ${b.title}`}
               index={i + 1}
               show={ready}
-              delay={at(INTRO.objects + (i + 1) * OBJECT_STEP)}
+              delay={reaches(layout.spots[i].x, layout.spots[i].y)}
               x={layout.spots[i].x}
               y={layout.spots[i].y}
               size={layout.objectSize}
@@ -285,8 +306,8 @@ export function Pond() {
           onShow={() => setAbout(true)}
           onHide={() => setAbout(false)}
           show={ready}
-          treeDelay={at(INTRO.tree)}
-          textDelay={at(INTRO.text)}
+          treeDelay={at(TREE)}
+          textDelay={at(TEXT)}
         />
       </div>
     </MotionConfig>

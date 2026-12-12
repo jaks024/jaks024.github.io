@@ -288,21 +288,6 @@ export function* paintWater(ctx: CanvasRenderingContext2D, l: Layout, t: Theme):
     yield;
   }
 
-  // Sky on the water.
-  for (let i = 0, n = 0; i < 600 && n < 8; i++) {
-    const x = rand() * w;
-    const y = rand() * h;
-    if (shoreDist(l, x, y) < 90 * s) continue;
-    n++;
-    wash(ctx, ellipse(x, y, between(rand, 60, 150) * s, between(rand, 5, 13) * s, 12, -0.45 + gauss(rand) * 0.1), t.sky, rand, {
-      layers: 10,
-      alpha: 0.07,
-      spread: 0.15,
-      edge: 0,
-    });
-    yield;
-  }
-
   // Moonlight: a soft glow on the open water with a bright, broken reflection.
   if (t.moon) {
     const mx = w * (l.portrait ? 0.62 : 0.74);
