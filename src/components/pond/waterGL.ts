@@ -129,14 +129,20 @@ void main() {
     float bank = -sd;
     float bits = smoothstep(0.3, 0.7, texture2D(uNoise, px / (26.0 * uScale) + uTime * 0.02).b);
 
-    // Waves rolling in on the water side, fading as they reach the shore.
-    float roll = exp(-pow((fract(sd / 13.0 + uTime * 0.7 + sn.b * 1.4) - 0.5) * 6.5, 2.0));
-    roll *= (1.0 - smoothstep(8.0, 52.0, sd)) * smoothstep(-2.0, 6.0, sd);
-    col += uLight * roll * 0.12 * (0.4 + 0.6 * bits);
+    // Waves rolling in on the water side, fading as they reach the shore. Their spacing
+    // wobbles and they come in patches, so they never read as even rings.
+    vec3 sw = texture2D(uNoise, px / (55.0 * uScale) - vec2(0.0, uTime * 0.015)).rgb;
+    float lane = sd / (11.0 + 7.0 * so.g) + uTime * (0.55 + 0.3 * so.r) + sw.r * 2.6 + sn.b * 1.4;
+    float roll = exp(-pow((fract(lane) - 0.5) * 5.0, 2.0));
+    roll *= (1.0 - smoothstep(6.0, 40.0 + 14.0 * sw.g, sd)) * smoothstep(-2.0, 6.0, sd);
+    roll *= smoothstep(0.35, 0.75, sw.b); // only in patches
+    col += uLight * roll * 0.08;
 
     if (bank > -6.0) {
-      vec3 a = swash(bank, uTime, 5.3, so.r * 3.0 + so.g * 2.0, 5.0 + 12.0 * sn.r);
-      vec3 b = swash(bank, uTime, 7.9, so.b * 3.0 + 0.5, 3.0 + 9.0 * sn.g);
+      // A wavy water's edge, not a line along the shore.
+      float wob = (sw.g - 0.5) * 7.0;
+      vec3 a = swash(bank + wob, uTime, 5.3, so.r * 3.0 + so.g * 2.0, 5.0 + 12.0 * sn.r);
+      vec3 b = swash(bank - wob, uTime, 7.9, so.b * 3.0 + 0.5, 3.0 + 9.0 * sn.g);
       // The ripple surge: up the bank at once, back as it fades.
       float surge = clamp((rip.g * 255.0 - 128.0) / 127.0, 0.0, 1.0) * (1.0 - step(0.5, rip.a));
       float sEdge = surge * (14.0 + 16.0 * sn.r) - 1.0;
@@ -146,10 +152,12 @@ void main() {
       wet = max(wet, 1.0 - smoothstep(-2.0, 4.0, bank)); // the shore itself stays wet
       col *= 1.0 - 0.2 * wet * smoothstep(-6.0, 0.0, bank);
 
-      float sheet = (1.0 - smoothstep(edge - 2.0, edge + 1.5, bank)) * smoothstep(-6.0, 0.0, bank);
-      col = mix(col, uLight * 0.55 + col * 0.55, sheet * 0.25);
-      float foam = exp(-pow((bank - edge) / 3.2, 2.0)) * smoothstep(0.0, 0.15, up);
-      col += uLight * foam * 0.22 * (0.35 + 0.65 * bits);
+      // The thin sheet of water on the sand, and a soft, broken line of foam at its edge,
+      // tinted like the water rather than white.
+      float sheet = (1.0 - smoothstep(edge - 4.0, edge + 3.0, bank + wob * 0.5)) * smoothstep(-6.0, 0.0, bank);
+      col = mix(col, col * 0.92 + uLight * 0.1, sheet * 0.5);
+      float foam = exp(-pow((bank + wob * 0.5 - edge) / 5.0, 2.0)) * smoothstep(0.0, 0.2, up);
+      col = mix(col, col * 0.6 + uLight * 0.45, foam * 0.4 * (0.25 + 0.75 * bits));
     }
   }
 
