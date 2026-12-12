@@ -30,19 +30,19 @@ type Tree = {
 
 function treeFor(w: number, h: number): Tree {
   if (w < 640)
-    return { tx: w * 0.35, ty: h + 50, rx: w * 0.9, ry: h * 0.6, from: 0.15, to: 2.6, limbs: 6, depth: 6, s: 0.8, flecks: 60, text: { w, y: h * 0.52 } };
+    return { tx: w * 0.35, ty: h + 50, rx: w * 0.8, ry: h * 0.5, from: 0.15, to: 2.6, limbs: 6, depth: 6, s: 0.8, flecks: 45, text: { w, y: h * 0.58 } };
   return {
     tx: -40,
     ty: h + 40,
-    rx: Math.min(580, w * 0.45),
-    ry: Math.min(720, h * 0.82),
+    rx: Math.min(440, w * 0.36),
+    ry: Math.min(560, h * 0.66),
     from: 0.04,
     to: 1.52,
     limbs: 6,
     depth: 6,
     s: 1,
-    flecks: 90,
-    text: { w: 430, y: h - Math.min(h * 0.6, 500) },
+    flecks: 60,
+    text: { w: 380, y: h - Math.min(h * 0.5, 420) },
   };
 }
 
@@ -188,7 +188,7 @@ export function TreeShade() {
     <canvas
       ref={canvas}
       aria-hidden
-      className="tree-sway pointer-events-none absolute opacity-[0.88] blur-[4px]"
+      className="tree-sway pointer-events-none absolute opacity-[0.66] blur-[8px]"
       style={{ inset: -BLEED, width: `calc(100% + ${BLEED * 2}px)`, height: `calc(100% + ${BLEED * 2}px)`, transformOrigin: `${BLEED}px calc(100% - ${BLEED}px)` }}
     />
   );

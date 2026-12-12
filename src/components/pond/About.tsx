@@ -12,7 +12,7 @@ type Props = { open: boolean; branch: Branch | null; onShow: () => void; onHide:
 const FADE = { duration: 0.35, ease: EASE_OUT };
 const SWAP = { duration: 0.22, ease: EASE_OUT };
 // A quiet text button, like the links: no box, just lighter on hover.
-const QUIET = "cursor-pointer text-xs text-[#a9a190] underline decoration-[#a9a190]/30 underline-offset-4 transition-colors hover:text-[#eee8da] hover:decoration-[#eee8da]/60";
+const QUIET = "cursor-pointer text-xs text-[#c4bcab] underline decoration-[#c4bcab]/30 underline-offset-4 transition-colors hover:text-[#eee8da] hover:decoration-[#eee8da]/60";
 
 // The panel in the bottom-left corner, in the shadow of a tree. It shows the intro, or the
 // part of my life whose object was clicked in the pond. The shadow always stays; "hide"
@@ -38,7 +38,7 @@ export function About({ open, branch, onShow, onHide }: Props) {
             data-solid
             aria-label={title}
             aria-live="polite"
-            className="about-text pointer-events-auto absolute bottom-0 left-0 flex max-h-[48dvh] w-full flex-col px-6 pb-5 pt-3 text-[#eee8da] sm:max-h-[min(60dvh,500px)] sm:w-[430px] sm:px-10 sm:pb-9"
+            className="about-text pointer-events-auto absolute bottom-0 left-0 flex max-h-[42dvh] w-full flex-col px-6 pb-5 pt-3 text-[#eee8da] sm:max-h-[min(50dvh,420px)] sm:w-[380px] sm:px-9 sm:pb-8"
             initial={{ y: 16 }}
             animate={{ y: 0 }}
             exit={{ y: 16 }}
@@ -82,7 +82,7 @@ export function About({ open, branch, onShow, onHide }: Props) {
             className="about-text pointer-events-auto absolute bottom-6 left-6 cursor-pointer text-left text-[#eee8da] sm:bottom-8 sm:left-8"
           >
             <span className="block text-base font-semibold tracking-tight">{branch ? branch.title : profile.name}</span>
-            <span className="text-xs text-[#a9a190] underline decoration-[#a9a190]/30 underline-offset-4">show</span>
+            <span className="text-xs text-[#c4bcab] underline decoration-[#c4bcab]/30 underline-offset-4">show</span>
           </button>
         </motion.div>
       )}
@@ -96,7 +96,7 @@ const LINK = "underline decoration-[#eee8da]/40 underline-offset-4 transition-co
 function Intro() {
   return (
     <>
-      <ul className="list-disc space-y-1 pl-5 marker:text-[#a9a190]">
+      <ul className="list-disc space-y-1 pl-5 marker:text-[#c4bcab]">
         {profile.roles.map((role) => (
           <li key={role}>{role}</li>
         ))}
@@ -114,7 +114,7 @@ function Intro() {
           </a>
         ))}
       </nav>
-      <p className="mt-5 text-xs text-[#a9a190]">Click the things floating in the pond to see more.</p>
+      <p className="mt-5 text-xs text-[#c4bcab]">Click the things floating in the pond to see more.</p>
     </>
   );
 }
@@ -139,7 +139,7 @@ function Part({ branch }: { branch: Branch }) {
           ))}
         </ul>
       )}
-      <ul className="list-disc space-y-2 pl-5 marker:text-[#a9a190]">
+      <ul className="list-disc space-y-2 pl-5 marker:text-[#c4bcab]">
         {[...branch.entries].reverse().map((e) => (
           <li key={e.date + e.title}>
             {e.href ? (
@@ -149,7 +149,7 @@ function Part({ branch }: { branch: Branch }) {
             ) : (
               e.title
             )}
-            <span className="block text-xs text-[#a9a190]">
+            <span className="block text-xs text-[#c4bcab]">
               {e.org && `${e.org} · `}
               {when(e)}
             </span>
