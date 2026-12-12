@@ -14,7 +14,7 @@ const hand = Caveat({
 });
 
 export const metadata: Metadata = {
-  title: "Jackson Ye",
+  title: "jackson ye",
   description: "Jackson Ye: software engineer, founder of refern, and artist.",
 };
 

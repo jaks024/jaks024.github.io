@@ -184,7 +184,7 @@ export function Pond() {
     <MotionConfig reducedMotion="user">
       <div
         ref={box}
-        className="group fixed inset-0 overflow-hidden bg-paper"
+        className="group fixed inset-0 overflow-hidden bg-paper lowercase"
         onPointerMove={(e) => life.current?.move(e.clientX, e.clientY)}
         onPointerLeave={() => life.current?.leave()}
         onPointerDown={(e) => {

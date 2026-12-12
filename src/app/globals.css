@@ -22,6 +22,11 @@ body {
   font-family: var(--font-inter), system-ui, sans-serif;
 }
 
+/* Buttons follow the text case of the page around them. */
+button {
+  text-transform: inherit;
+}
+
 ::selection {
   background: rgb(166 70 58 / 0.25);
 }
